@@ -6,22 +6,22 @@
   "redirects": [
     {
       "source": "/",
-      "destination": "/games/wobble-face/",
+      "destination": "/games/shake-face/",
       "permanent": false
     },
     {
-      "source": "/games/wobble-face",
-      "destination": "/games/wobble-face/",
+      "source": "/games/shake-face",
+      "destination": "/games/shake-face/",
       "permanent": true
     }
   ],
   "rewrites": [
     {
-      "source": "/games/wobble-face/",
+      "source": "/games/shake-face/",
       "destination": "/index.html"
     },
     {
-      "source": "/games/wobble-face/:path*",
+      "source": "/games/shake-face/:path*",
       "destination": "/:path*"
     }
   ]

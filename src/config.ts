@@ -23,20 +23,20 @@ export type Settings = { thread: ThreadShape; image: ImageFrame };
 export const MIN_IMAGE_SCALE = 0.5;
 export const MAX_IMAGE_SCALE = 4;
 
-// 고정점은 public/base-face.png 에서 왼쪽 인물의 이마선이 끊긴 곳과 입선이 끊긴 곳이다.
+// 고정점은 public/base-face.png 에서 왼쪽 인물의 이마선이 눈 옆에서 끊긴 곳과 입선이 끊긴 곳이다. 흔들면 그 사이 S자 코와 입만 움직인다.
 // 길이는 그 사이에 비워 둔 선의 길이이고, 실 굵기는 그림의 선 굵기에 맞췄다.
 export const DEFAULT_SETTINGS: Settings = {
   thread: {
-    start: { x: 0.221, y: -0.487 },
+    start: { x: 0.192, y: -0.259 },
     end: { x: -0.034, y: 0.17 },
-    length: 1.2,
+    length: 0.97,
     thickness: 0.027,
   },
   image: { x: 0, y: 0, scale: 1 },
 };
 
 // 기본 고정점은 기본 그림에 맞춘 값이라, 기본 그림을 바꾸면 번호를 올려 이전 그림에 맞춘 저장값을 읽지 않는다.
-const STORAGE_KEY = "wobble-face.settings.v6";
+const STORAGE_KEY = "shake-face.settings.v1";
 
 export function loadSettings(): Settings {
   const settings = structuredClone(DEFAULT_SETTINGS);

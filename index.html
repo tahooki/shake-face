@@ -3,13 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-    <title>wobble-face</title>
+    <title>Shake Face</title>
+    <meta name="description" content="Shake the pendant and the thread that draws the face swings loose. Put in your own picture, move the thread, and share it as a link." />
+    <meta name="theme-color" content="#efece6" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Shake Face" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Shake Face" />
+    <meta property="og:description" content="Shake the pendant and the thread that draws the face swings loose. Put in your own picture, move the thread, and share it as a link." />
+    <meta property="og:url" content="https://tahooki.com/games/shake-face/" />
+    <meta property="og:image" content="https://tahooki.com/games/shake-face/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A round pendant with a line drawing of two people hugging. Part of one face is drawn with a loose black thread." />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <canvas id="stage" aria-label="Wobble face pendant"></canvas>
+    <canvas id="stage" aria-label="Shake Face pendant"></canvas>
     <button id="link-open" class="corner-button" type="button" aria-label="Share link" title="Share link">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" /><path d="m21.854 2.147-10.94 10.939" /></svg>
     </button>
@@ -57,7 +73,7 @@
           <button id="image-replace" class="icon-button" type="button" aria-label="Upload image" title="Upload image">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h6" /><path d="M19 2v6" /><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /><circle cx="9" cy="9" r="2" /></svg>
           </button>
-          <a id="image-download" class="icon-button" download="wobble-face-base.png" aria-label="Download base image" title="Download base image">
+          <a id="image-download" class="icon-button" download="shake-face-base.png" aria-label="Download base image" title="Download base image">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg>
           </a>
           <button id="image-reset" class="icon-button" type="button" aria-label="Use base image" title="Use base image">

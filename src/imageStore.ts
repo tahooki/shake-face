@@ -3,7 +3,7 @@ const MAX_SIDE = 2048;
 const JPEG_QUALITY = 0.92;
 const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
-const DB_NAME = "wobble-face";
+const DB_NAME = "shake-face";
 const STORE_NAME = "images";
 const CUSTOM_IMAGE_KEY = "custom";
 

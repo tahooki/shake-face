@@ -113,7 +113,7 @@ export function mountCapture(options: CaptureOptions): Capture {
     }
     encoder.finish();
     frames = [];
-    showResult(new File([encoder.bytes()], "wobble-face.gif", { type: "image/gif" }));
+    showResult(new File([encoder.bytes()], "shake-face.gif", { type: "image/gif" }));
     setState("idle");
   }
 
@@ -124,7 +124,7 @@ export function mountCapture(options: CaptureOptions): Capture {
     photoCanvas.height = PHOTO_SIZE;
     drawPicture(photoCanvas.getContext("2d")!, PHOTO_SIZE);
     photoCanvas.toBlob((blob) => {
-      if (blob) showResult(new File([blob], "wobble-face.png", { type: "image/png" }));
+      if (blob) showResult(new File([blob], "shake-face.png", { type: "image/png" }));
     }, "image/png");
   }
 
