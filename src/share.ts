@@ -1,14 +1,29 @@
-import { MAX_IMAGE_SCALE, MIN_IMAGE_SCALE, type Settings } from "./config";
+import { MAX_IMAGE_SCALE, MIN_END_GAP, MIN_IMAGE_SCALE, type Settings, type Vec2 } from "./config";
 import type { EncodeRequest, EncodeResult } from "./shareEncoder";
-import { MIN_END_GAP } from "./thread";
 
-/** 공유 링크 # 뒤의 시작. 데이터 형식을 바꾸면 번호를 올린다. */
-const LINK_PREFIX = "#v1.";
+/** 지금 주소와 공유 링크 # 뒤의 시작. 데이터 형식을 바꾸면 번호를 올린다. */
+const LINK_PREFIX = "#v2.";
+/** 실 모양을 담기 전 형식. 예전에 보낸 링크를 계속 열 수 있게 읽기만 한다. */
+const LINK_PREFIX_V1 = "#v1.";
+/** 실 모양 점의 x·y 를 담는 1바이트 범위와 정밀도. 0~254 가 케이스 반지름의 -1~1 이고, 255 는 모양 끝이다. */
+const SHAPE_CENTER = 127;
+const SHAPE_STEP = 2 / 254;
+/** 실 모양을 담은 링크임을 알리는 값. 이 자리에 있던 예전 그림 종류(0, 1)와 겹치지 않는다. */
+const SHAPE_VERSION = 2;
+/** 실 모양 점의 최소 거리. 링크가 지나치게 길어지지 않게 촘촘한 점을 줄인다. */
+const SHAPE_MIN_GAP = 0.03;
+/**
+ * 점 수의 상한. 점마다 2바이트이고 주소 한도가 넉넉하려면 100개 안팎이어야 한다.
+ * 남긴 점이 상한보다 많으면 실 모양을 알아볼 만큼만 고른다.
+ */
+const SHAPE_MAX = 99;
+/** 점 수가 이 값이면 실 모양을 담지 않은 링크다. */
+const SHAPE_NONE = 255;
 /**
  * 링크에 담는 그림의 한 변(px). 휴대폰과 데스크톱 화면 모두 펜던트 원이 약 1000 기기 픽셀로 그려져서,
  * 받는 쪽에서 원본처럼 또렷하게 보이는 크기로 잡았다.
  */
-const SHARE_IMAGE_SIZE = 1024;
+export const SHARE_IMAGE_SIZE = 1024;
 /**
  * 링크에 담는 그림 파일의 최대 크기(바이트). 이 크기면 tahooki.com 링크가 약 93만 자다.
  * Chrome·Safari는 약 210만 자, Firefox는 1,048,576자까지 링크를 열어서, 세 브라우저 모두 열 수 있게 잡았다.
@@ -33,13 +48,23 @@ const RANGES: Array<[min: number, max: number]> = [
   [-MAX_IMAGE_SCALE, MAX_IMAGE_SCALE],
   [MIN_IMAGE_SCALE, MAX_IMAGE_SCALE],
 ];
-/** 설정값 뒤에 그림 종류 1바이트가 온다. 0이면 기본 그림이고, 1이면 그 뒤가 모두 그림 파일이다. */
-const HEADER_SIZE = RANGES.length * 2 + 1;
+/**
+ * 설정값 뒤에 형식 번호 1바이트, 실 모양 점 수 1바이트(최대 99, 255 는 모양 없음), 그림 종류 1바이트가 온다.
+ * 그림 종류가 0이면 기본 그림이고, 1이면 그 뒤가 모두 그림 파일이다.
+ */
+const VERSION_OFFSET = RANGES.length * 2;
+const SHAPE_COUNT_OFFSET = VERSION_OFFSET + 1;
+const IMAGE_KIND_OFFSET = SHAPE_COUNT_OFFSET + 1;
+const HEADER_SIZE = IMAGE_KIND_OFFSET + 1;
+/** 실 모양을 담기 전 형식의 머리 크기. 설정값 뒤에 그림 종류 1바이트만 온다. */
+const HEADER_SIZE_V1 = VERSION_OFFSET + 1;
 
 export type SharedPendant = {
   settings: Settings;
   /** 링크에 담긴 그림 파일. null 이면 기본 그림이다. */
   image: Blob | null;
+  /** 링크에 담긴 실 모양. 없으면 처음 옆선 모양에서 시작한다. */
+  shape: Vec2[] | null;
 };
 
 export type ShareImage = {
@@ -116,16 +141,20 @@ export function compressShareImage(
   });
 }
 
-/** 지금 펜던트를 링크로 만든다. image 가 null 이면 기본 그림이라 설정만 담는다. */
-export function createShareLink(pageUrl: string, settings: Settings, image: Uint8Array | null): string {
+/**
+ * 지금 펜던트를 링크로 만든다. image 가 null 이면 기본 그림이라 설정만 담는다.
+ * shape 는 지금 실 모양이고, 넘기면 링크를 연 사람도 같은 입 모양에서 시작한다.
+ */
+export function createShareLink(pageUrl: string, settings: Settings, image: Uint8Array | null, shape: Vec2[]): string {
   const linkStart = pageUrl + LINK_PREFIX;
-  if (!image) return linkStart + toBase64Url(encodeHeader(settings, 0));
+  const header = encodeHeader(settings, shape, image ? 1 : 0);
+  if (!image) return linkStart + toBase64Url(header);
 
   // 그림 자리와 크기는 그린 그림에 이미 들어 있으므로 받는 쪽은 처음 자리에 그대로 놓는다.
-  const header = encodeHeader({ thread: settings.thread, image: { x: 0, y: 0, scale: 1 } }, 1);
-  const bytes = new Uint8Array(HEADER_SIZE + image.length);
+  // 머리 크기는 실 모양 점 수에 따라 달라서 header.length 를 쓴다.
+  const bytes = new Uint8Array(header.length + image.length);
   bytes.set(header);
-  bytes.set(image, HEADER_SIZE);
+  bytes.set(image, header.length);
   return linkStart + toBase64Url(bytes);
 }
 
@@ -134,9 +163,9 @@ export function createShareLink(pageUrl: string, settings: Settings, image: Uint
  * 모르는 사람이 만든 링크도 열리므로, 잘렸거나 값이 맞지 않으면 오류를 던진다.
  */
 export function readShareLink(hash: string): SharedPendant | null {
-  if (!hash.startsWith(LINK_PREFIX)) return null;
-  const bytes = fromBase64Url(hash.slice(LINK_PREFIX.length));
-  if (bytes.length < HEADER_SIZE) throw new Error("The link is cut off.");
+  if (!hash.startsWith(LINK_PREFIX) && !hash.startsWith(LINK_PREFIX_V1)) return null;
+  const bytes = fromBase64Url(hash.slice(hash.indexOf(".") + 1));
+  if (bytes.length < HEADER_SIZE_V1) throw new Error("The link is cut off.");
 
   const view = new DataView(bytes.buffer);
   const values = RANGES.map(([min, max], i) => min + (view.getUint16(i * 2) / 0xffff) * (max - min));
@@ -149,16 +178,27 @@ export function readShareLink(hash: string): SharedPendant | null {
     },
     image: { x: values[6], y: values[7], scale: values[8] },
   };
-  const { start, end } = settings.thread;
-  const insideCase = Math.hypot(start.x, start.y) < 1 && Math.hypot(end.x, end.y) < 1;
+  const ends = settings.thread;
+  const insideCase = Math.hypot(ends.start.x, ends.start.y) < 1 && Math.hypot(ends.end.x, ends.end.y) < 1;
   // 고정점이 케이스 밖에 있거나 서로 겹치면 실을 놓을 수 없다.
-  if (!insideCase || Math.hypot(end.x - start.x, end.y - start.y) < MIN_END_GAP) {
+  if (!insideCase || Math.hypot(ends.end.x - ends.start.x, ends.end.y - ends.start.y) < MIN_END_GAP) {
     throw new Error("The thread ends are out of place.");
   }
 
-  const imageKind = view.getUint8(HEADER_SIZE - 1);
-  if (imageKind === 0 && bytes.length === HEADER_SIZE) return { settings, image: null };
-  if (imageKind === 1 && bytes.length > HEADER_SIZE) return { settings, image: new Blob([bytes.subarray(HEADER_SIZE)]) };
+  // 예전 링크(#v1)에는 실 모양이 없고 그림 종류가 바로 온다. 새 링크는 그 뒤에 점 수와 그림 종류가 따로 온다.
+  const legacy = hash.startsWith(LINK_PREFIX_V1);
+  const shapeCount = legacy ? SHAPE_NONE : view.getUint8(SHAPE_COUNT_OFFSET);
+  const imageKind = legacy ? view.getUint8(VERSION_OFFSET) : view.getUint8(IMAGE_KIND_OFFSET);
+  if (!legacy && view.getUint8(VERSION_OFFSET) !== SHAPE_VERSION) throw new Error("Unknown link version.");
+  const shapeSize = shapeCount === SHAPE_NONE ? 0 : shapeCount * 2;
+  // 예전 링크는 머리 크기가 다르므로 그 뒤에 점이 올 수 없다.
+  if (bytes.length < (legacy ? HEADER_SIZE_V1 : HEADER_SIZE) + shapeSize) throw new Error("The link is cut off.");
+  const headerSize = legacy ? HEADER_SIZE_V1 : HEADER_SIZE;
+  const shape = shapeSize === 0 ? null : decodeShape(bytes, headerSize);
+  const imageStart = headerSize + shapeSize;
+  const image = bytes.subarray(imageStart);
+  if (imageKind === 0 && bytes.length === imageStart) return { settings, image: null, shape };
+  if (imageKind === 1 && bytes.length > imageStart) return { settings, image: new Blob([image]), shape };
   throw new Error("Unknown image data.");
 }
 
@@ -188,7 +228,6 @@ export function mountLinkShare(options: LinkShareOptions): void {
   options.button.addEventListener("click", async () => {
     const current = ++request;
     linkText.value = "";
-    linkText.hidden = true;
     status.textContent = "Making link...";
     copyButton.disabled = true;
     shareButton.hidden = true;
@@ -206,11 +245,13 @@ export function mountLinkShare(options: LinkShareOptions): void {
       return;
     }
     linkText.value = link;
-    linkText.hidden = false;
     status.textContent = link.length.toLocaleString("en-US") + " characters";
     copyButton.disabled = false;
     shareButton.hidden = !navigator.canShare?.({ url: link });
   });
+
+  linkText.addEventListener("focus", () => linkText.select());
+  linkText.addEventListener("click", () => linkText.select());
 
   copyButton.addEventListener("click", () => {
     navigator.clipboard.writeText(linkText.value).then(
@@ -231,25 +272,67 @@ export function mountLinkShare(options: LinkShareOptions): void {
   });
 
   dialog.querySelector("#link-close")!.addEventListener("click", () => dialog.close());
+
   dialog.addEventListener("close", () => {
     request++;
   });
 }
 
-/** 설정값과 그림 종류를 링크 앞부분 바이트로 적는다. */
-function encodeHeader(settings: Settings, imageKind: number): Uint8Array {
+/** 설정값과 실 모양, 그림 종류를 링크 앞부분 바이트로 적는다. */
+function encodeHeader(settings: Settings, shape: Vec2[], imageKind: number): Uint8Array {
   const { start, end, length, thickness } = settings.thread;
   const { x, y, scale } = settings.image;
   const values = [start.x, start.y, end.x, end.y, length, thickness, x, y, scale];
-  const bytes = new Uint8Array(HEADER_SIZE);
+  const points = thinShape(shape);
+  const bytes = new Uint8Array(HEADER_SIZE + points.length * 2);
   const view = new DataView(bytes.buffer);
   values.forEach((value, i) => {
     const [min, max] = RANGES[i];
     const ratio = (Math.min(max, Math.max(min, value)) - min) / (max - min);
     view.setUint16(i * 2, Math.round(ratio * 0xffff));
   });
-  view.setUint8(HEADER_SIZE - 1, imageKind);
+  view.setUint8(VERSION_OFFSET, SHAPE_VERSION);
+  view.setUint8(SHAPE_COUNT_OFFSET, points.length === 0 ? SHAPE_NONE : points.length);
+  points.forEach((point, i) => {
+    view.setUint8(HEADER_SIZE + i * 2, Math.round(SHAPE_CENTER + point.x / SHAPE_STEP));
+    view.setUint8(HEADER_SIZE + i * 2 + 1, Math.round(SHAPE_CENTER + point.y / SHAPE_STEP));
+  });
+  view.setUint8(IMAGE_KIND_OFFSET, imageKind);
   return bytes;
+}
+
+/**
+ * 실 모양에서 적을 점을 고른다. 촘촘한 점은 SHAPE_MIN_GAP 보다 가까운 것을 건너뛰어 링크를 짧게 한다.
+ * 양 끝 고정점은 늘 담는다. 남긴 점이 상한보다 많아도 실 모양을 알아볼 만큼만 남긴다.
+ */
+function thinShape(shape: Vec2[]): Vec2[] {
+  if (shape.length < 2) return [];
+  const picked = [shape[0]];
+  for (const point of shape.slice(1, -1)) {
+    const last = picked[picked.length - 1];
+    if (Math.hypot(point.x - last.x, point.y - last.y) >= SHAPE_MIN_GAP) picked.push(point);
+  }
+  picked.push(shape[shape.length - 1]);
+  if (picked.length <= SHAPE_MAX + 1) return picked;
+  // 고정 간격으로 고른다. 양 끝은 따로 담아 둔다.
+  const body = picked.slice(1, -1);
+  const kept: Vec2[] = [];
+  for (let i = 0; i < SHAPE_MAX; i++) kept.push(body[Math.round((i * (body.length - 1)) / (SHAPE_MAX - 1))]);
+  return [picked[0], ...kept, picked[picked.length - 1]];
+}
+
+/** 링크에 담은 실 모양 점을 읽는다. */
+function decodeShape(bytes: Uint8Array, offset: number): Vec2[] {
+  const count = bytes[SHAPE_COUNT_OFFSET];
+  if (count < 2 || count > SHAPE_MAX + 1) throw new Error("The thread shape is broken.");
+  const points: Vec2[] = [];
+  for (let i = 0; i < count; i++) {
+    points.push({
+      x: (bytes[offset + i * 2] - SHAPE_CENTER) * SHAPE_STEP,
+      y: (bytes[offset + i * 2 + 1] - SHAPE_CENTER) * SHAPE_STEP,
+    });
+  }
+  return points;
 }
 
 /** 링크에 그대로 쓸 수 있는 base64url 로 바꾼다. 끝의 = 는 뺀다. */

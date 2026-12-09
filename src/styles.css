@@ -134,27 +134,48 @@ body {
   display: none;
 }
 
+/* 화면 오른쪽 위 Send. 테두리도 동그라미도 없이 배경 위에 아이콘만 크게 두고,
+   손을 올렸을 때나 초점을 받았을 때만 옅은 바탕으로 누를 수 있는 곳임을 알린다. */
 .corner-button {
   position: fixed;
   top: max(16px, env(safe-area-inset-top));
   right: max(16px, env(safe-area-inset-right));
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 52px;
+  height: 52px;
   padding: 0;
   border: none;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 4px 14px rgba(47, 43, 38, 0.12);
+  border-radius: 14px;
+  background: transparent;
   color: #2f2b26;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.corner-button .icon {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.7;
+}
+
+.corner-button:hover {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.corner-button:active {
+  transform: scale(0.96);
 }
 
 .corner-button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
+}
+
+.corner-button:focus-visible {
+  outline: 2px solid #3a352e;
+  outline-offset: 3px;
 }
 
 .icon-button {
@@ -211,6 +232,8 @@ body {
 .editor-tip {
   margin: 0;
   color: #776f64;
+  /** 안내와 시작 버튼을 왼쪽에 묶고 Done 버튼만 오른쪽에 남긴다. */
+  margin-right: auto;
 }
 
 .editor-group {
@@ -308,6 +331,22 @@ body {
   margin: 0 0 12px;
   color: #776f64;
   font-size: 13px;
+}
+
+/* 짧은 주소 위에 링크에 사진이 들어 있다는 설명을 둔다. */
+.link-address-label {
+  margin: 0 0 6px;
+  color: #2f2b26;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.link-address-label:empty {
+  display: none;
+}
+
+.link-with-photo {
+  margin-top: 10px;
 }
 
 .dialog-actions {

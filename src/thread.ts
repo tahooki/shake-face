@@ -1,4 +1,4 @@
-import type { Vec2 } from "./config";
+import { MIN_END_GAP, type Vec2 } from "./config";
 
 /** 펜던트의 움직임. 길이 단위는 펜던트 반지름이다. */
 export type FrameMotion = {
@@ -40,8 +40,6 @@ const MIN_SLACK = 1.05;
  * 지금 기본 고정점(사이 0.49)에서는 펜던트 크기 셋에서 40번씩 흔들어 길이 2.0에서 120번 중 1번 가로질렀고 1.5와 2.5에서는 없었다.
  */
 const MAX_LENGTH = 2.5;
-/** 두 고정점 사이에 남기는 최소 거리. 두 점이 겹치면 얼굴 바깥쪽 방향을 정할 수 없다. */
-export const MIN_END_GAP = 0.1;
 
 /** 실의 위쪽 고정점(start)과 아래쪽 고정점(end) */
 export type ThreadEnd = "start" | "end";
@@ -187,6 +185,17 @@ export class Thread {
 
   minLength(): number {
     return Math.hypot(this.end.x - this.start.x, this.end.y - this.start.y) * MIN_SLACK;
+  }
+
+  /** 지금 실 모양의 점들. 주소와 공유 링크에 실 모양을 담을 때 쓴다. */
+  points(): Vec2[] {
+    return this.currentPoints();
+  }
+
+  /** 저장해 둔 점들을 그대로 실 모양으로 놓는다. 점 개수는 지금 길이와 굵기에 맞춰 다시 고른다. */
+  setShape(points: Vec2[]): void {
+    if (points.length < 3) return;
+    this.layOut(points);
   }
 
   /** 실이 두 고정점 사이에 얼굴 옆선 모양으로 원 안에 놓일 수 있는 가장 긴 길이 */

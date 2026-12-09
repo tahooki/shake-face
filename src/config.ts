@@ -1,5 +1,8 @@
 export type Vec2 = { x: number; y: number };
 
+/** 두 고정점 사이에 남기는 최소 거리. 두 점이 겹치면 얼굴 바깥쪽 방향을 정할 수 없다. */
+export const MIN_END_GAP = 0.1;
+
 /** 실 모양. 좌표와 길이는 케이스 안쪽 원의 중심을 (0, 0), 반지름을 1로 둔 값이다. */
 export type ThreadShape = {
   start: Vec2;
@@ -35,23 +38,30 @@ export const DEFAULT_SETTINGS: Settings = {
   image: { x: 0, y: 0, scale: 1 },
 };
 
-// 기본 고정점은 기본 그림에 맞춘 값이라, 기본 그림을 바꾸면 번호를 올려 이전 그림에 맞춘 저장값을 읽지 않는다.
-const STORAGE_KEY = "shake-face.settings.v1";
+/**
+ * 마지막으로 열었던 펜던트. 주소가 상태의 원본이라 주소를 지우고 새로 열었을 때의 처음 상태로만 쓴다.
+ * 설정 형식이 바뀌면 번호를 올린다.
+ */
+const STORAGE_KEY = "shake-face.last.v2";
 
-export function loadSettings(): Settings {
+/** 저장해 둔 마지막 펜던트를 읽는다. 없거나 형식이 다르면 null 이다. */
+export function loadSettings(): Settings | null {
   const settings = structuredClone(DEFAULT_SETTINGS);
   let saved: unknown = null;
   try {
     saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
   } catch {
-    return settings;
+    return null;
   }
-  if (!isRecord(saved)) return settings;
+  if (!isRecord(saved)) return null;
   const thread: Record<string, unknown> = isRecord(saved.thread) ? saved.thread : {};
   copyNumbers(thread, settings.thread, ["length", "thickness"]);
   copyNumbers(thread.start, settings.thread.start, ["x", "y"]);
   copyNumbers(thread.end, settings.thread.end, ["x", "y"]);
   copyNumbers(saved.image, settings.image, ["x", "y", "scale"]);
+  const { start, end } = settings.thread;
+  if (Math.hypot(start.x, start.y) >= 1 || Math.hypot(end.x, end.y) >= 1) return null;
+  if (Math.hypot(end.x - start.x, end.y - start.y) < MIN_END_GAP) return null;
   return settings;
 }
 

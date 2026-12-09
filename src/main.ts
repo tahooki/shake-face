@@ -19,6 +19,7 @@ import {
   mountLinkShare,
   openSharedImage,
   readShareLink,
+  SHARE_IMAGE_SIZE,
   type ShareImage,
   type SharedPendant,
 } from "./share";
@@ -48,11 +49,13 @@ const editorPanel = document.querySelector<HTMLElement>("#editor")!;
 const photoButton = document.querySelector<HTMLButtonElement>("#photo-save")!;
 const gifButton = document.querySelector<HTMLButtonElement>("#gif-open")!;
 const motionButton = document.querySelector<HTMLButtonElement>("#motion-toggle")!;
+/** 편집 패널 안의 시작 버튼. 주소를 지우고 기본 그림으로 돌아간다. */
+const startOverButton = document.querySelector<HTMLButtonElement>("#edit-start-over")!;
 const linkButton = document.querySelector<HTMLButtonElement>("#link-open")!;
 const captureDialog = document.querySelector<HTMLDialogElement>("#capture-dialog")!;
 const linkDialog = document.querySelector<HTMLDialogElement>("#link-dialog")!;
 
-// 공유 링크로 들어왔으면 링크의 펜던트를 띄운다. 내 펜던트는 받은 펜던트를 편집할 때까지 저장소에 그대로 둔다.
+// 주소의 # 뒤가 상태의 원본이다. 있으면 그 펜던트를 띄우고, 없으면 마지막으로 열었던 펜던트나 기본값으로 연다.
 let shared: SharedPendant | null = null;
 let brokenLink = false;
 try {
@@ -60,7 +63,10 @@ try {
 } catch {
   brokenLink = true;
 }
-const settings = shared?.settings ?? loadSettings();
+/** # 뒤에 실 모양까지 적는지. # 하나만 남은 빈 주소는 실 모양을 적지 않는다(맨 끝 # 은 Safari 가 지운다). */
+let keepsShape = shared !== null;
+const openingHash = shared === null && !brokenLink ? location.hash : null;
+const settings = shared?.settings ?? (openingHash === null ? loadSettings() : null) ?? structuredClone(DEFAULT_SETTINGS);
 const renderer = new Renderer(canvas);
 renderer.setImageFrame(settings.image);
 const pendant = new Pendant();
@@ -71,6 +77,8 @@ function createThread(): Thread {
   const created = new Thread(start, end, length, thickness);
   // 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
   settings.thread.length = created.targetLength;
+  // 편 입 모양으로 연 것이면 그 모양에서 시작한다.
+  if (shared?.shape) created.setShape(shared.shape);
   return created;
 }
 
@@ -81,14 +89,17 @@ function createThread(): Thread {
 function applyThreadSettings(): void {
   thread.update(settings.thread.length, settings.thread.thickness);
   settings.thread.length = thread.targetLength;
-  saveSettings(settings);
+  // 굵기가 바뀌면 실 모양을 다시 적어야 한다.
+  keepsShape = true;
+  syncUrl();
 }
 
 /** 고정점, 길이, 굵기를 기본값으로 되돌린다. */
 function resetThread(): void {
   Object.assign(settings.thread, structuredClone(DEFAULT_SETTINGS.thread));
   thread = createThread();
-  saveSettings(settings);
+  keepsShape = true;
+  syncUrl();
   editor.refresh();
 }
 
@@ -99,7 +110,7 @@ const editor = mountEditor(settings, {
   onImageScale: (scale) => {
     // 펜던트 가운데에 보이던 부분이 그대로 가운데에 남도록 가운데를 기준으로 키운다.
     transformImage(scale / settings.image.scale, { x: 0, y: 0 }, { x: 0, y: 0 });
-    saveSettings(settings);
+    syncUrl();
   },
   onReplaceImage: (file) => void replaceImage(file),
   onUseBaseImage: () => void useBaseImage(),
@@ -126,9 +137,12 @@ mountLinkShare({
   dialog: linkDialog,
   createLink: async () => {
     const pageUrl = location.href.split("#")[0];
-    if (usingBaseImage) return createShareLink(pageUrl, settings, null);
-    const { bytes } = await (shareImage ?? prepareShareImage());
-    return bytes && createShareLink(pageUrl, settings, bytes);
+    // 주소와 같은 주소를 만든다. 둘 다 같은 그림과 실 모양을 담는다.
+    const shape = keepsShape ? thread.points() : [];
+    if (usingBaseImage) return createShareLink(pageUrl, settings, null, shape);
+    // 줄여 둔 그림이 있으면 그대로 쓴다. 없으면 지금 줄인다.
+    const bytes = readyImage ?? (await (shareImage ?? prepareShareImage())).bytes;
+    return bytes && createShareLink(pageUrl, settings, bytes, shape);
   },
 });
 
@@ -139,23 +153,62 @@ function showBrokenLink(): void {
   hint.classList.remove("hidden");
 }
 
-/** 링크로 받은 펜던트를 편집하려 하면 내 펜던트로 저장하고, 주소에서 링크 데이터를 지운다. */
+// 주소가 잘못됐으면 마지막 펜던트로 연 뒤 주소를 그 펜던트로 고쳐, 지금 화면과 주소가 어긋난 채 남지 않게 한다.
+if (brokenLink) {
+  const last = loadSettings();
+  if (last) {
+    Object.assign(settings, last);
+    renderer.setImageFrame(settings.image);
+    thread = createThread();
+  }
+}
+
+/**
+ * 링크로 받은 펜던트를 편집하면 링크 그림을 내 그림으로 저장하고 링크 데이터를 주소에서 지운다.
+ * 주소의 # 이 상태의 원본이라, 지우고 나면 지금 상태를 그대로 # 뒤에 다시 적는다.
+ */
 function keepSharedPendant(): void {
   if (!shared) return;
-  saveSettings(settings);
   const saving = shared.image ? saveCustomImage(shared.image) : clearCustomImage();
   void saving.catch(() => editor.setStatus("Couldn't save the image. It will be gone after reload."));
-  history.replaceState(null, "", location.pathname + location.search);
   shared = null;
 }
 
-// 열린 화면에 다른 공유 링크를 붙여 넣으면 주소의 # 뒤만 바뀌어 페이지를 새로 읽지 않으므로 다시 연다.
-window.addEventListener("hashchange", () => location.reload());
+/**
+ * 지금 그림을 링크에 실을 수 있는 크기로 줄여 둔 값. 그림이 없거나 아직 줄이지 않았으면 null 이다.
+ * 주소에도 그림을 실어 새로고침하거나 주소를 복사해도 같은 사진 펜던트가 열리게 한다.
+ */
+let readyImage: Uint8Array | null = null;
+
+/** 주소에 싣는 펜던트 주소. 그림이 있으면 줄여 둔 그림까지 함께 싣는다. */
+function settingsUrl(): string {
+  const pageUrl = location.href.split("#")[0];
+  const shape = keepsShape ? thread.points() : [];
+  return createShareLink(pageUrl, settings, usingBaseImage ? null : readyImage, shape);
+}
+
+/** 마지막으로 적은 주소. 실이 계속 흔들려도 같은 주소를 다시 적지 않는다. */
+let lastUrl = "";
+/** 주소를 지금 상태로 다시 적는다. 새로고침하거나 주소를 복사해도 같은 펜던트가 열린다. */
+function syncUrl(): void {
+  const url = settingsUrl();
+  if (url === lastUrl) return;
+  lastUrl = url;
+  history.replaceState(null, "", url);
+  editor.setAddress(url);
+}
+
+// 따로 연 탭에 주소를 붙여 넣으면 hashchange 만 나므로 다시 읽는다. 편집 중에 붙여 넣어도 그 펜던트로 바뀌게 한다.
+window.addEventListener("hashchange", () => {
+  const next = readShareLink(location.hash);
+  if (next) void openPendant(next);
+  else if (location.hash === "" || location.hash === "#") void resetAll();
+});
 
 /**
  * 그림을 펜던트 좌표의 pivot 을 중심으로 ratio 배 키운 뒤 shift 만큼 옮긴다.
  * 크기는 정해진 범위 안에 두고, 그림 가운데가 반폭·반높이보다 멀리 가지 않게 해 그림이 늘 원 가운데를 덮게 한다.
- * 저장은 손을 뗄 때처럼 움직임이 끝났을 때 부르는 쪽에서 한다.
+ * 주소 반영은 손을 뗄 때처럼 움직임이 끝났을 때 부르는 쪽에서 한다.
  */
 function transformImage(ratio: number, pivot: Vec2, shift: Vec2): void {
   const frame = settings.image;
@@ -178,7 +231,6 @@ function transformImage(ratio: number, pivot: Vec2, shift: Vec2): void {
 function resetImageFrame(): void {
   settings.image = { ...DEFAULT_SETTINGS.image };
   renderer.setImageFrame(settings.image);
-  saveSettings(settings);
   editor.refresh();
 }
 
@@ -198,6 +250,7 @@ let shareImageTimer = 0;
 function onShareImageChange(): void {
   window.clearTimeout(shareImageTimer);
   shareImage = null;
+  readyImage = null;
   setLinkAllowed(true);
   editor.setShareSize("");
   if (!usingBaseImage) shareImageTimer = window.setTimeout(() => void prepareShareImage(), SHARE_IMAGE_DELAY_MS);
@@ -212,9 +265,16 @@ function prepareShareImage(): Promise<ShareImage> {
   pending.then(
     (result) => {
       if (pending !== shareImage) return;
+      // 줄인 그림을 주소에도 실을 수 있게 두고 주소를 다시 적는다.
+      readyImage = result.bytes;
+      syncUrl();
       const sizes = `${formatKilobytes(result.size)} (max ${formatKilobytes(MAX_SHARE_IMAGE_BYTES)})`;
       setLinkAllowed(result.bytes !== null);
-      editor.setShareSize(result.bytes ? `Share size ${sizes}` : `Too detailed to share. ${sizes}`);
+      editor.setShareSize(
+        result.bytes
+          ? `Photo adds ${sizes} to the link. The address and the Send button both include it.`
+          : `Too detailed to share. ${sizes}. Drag the photo in the circle, or copy the address without it.`,
+      );
     },
     () => {
       // 줄이지 못했으면 링크 버튼을 누를 때 다시 줄인다.
@@ -259,18 +319,115 @@ async function showStartImage(): Promise<void> {
   }
   // 기본 그림도 못 불러오면 빈 카드 위에서 실만 흔든다.
   const image = custom ?? (await loadBaseImage(BASE_IMAGE_URL).catch(() => null));
-  if (version === imageVersion) usingBaseImage = custom === null;
+  if (version === imageVersion) {
+    usingBaseImage = custom === null;
+    if (shared?.image) {
+      // 링크의 그림을 그대로 띄웠으면 주소도 그 링크를 그대로 둔다. 그림을 줄이면 그때 다시 적는다.
+      lastUrl = location.href;
+      onShareImageChange();
+    } else {
+      syncUrl();
+    }
+  }
   showImage(version, image);
 }
 
-/** 그림이 잘린 공유 링크로 들어오면 저장해 둔 내 펜던트를 대신 띄우고 링크가 손상됐다고 알린다. */
+/** 그림이 잘린 공유 링크로 들어오면 마지막으로 연 펜던트를 대신 띄우고 링크가 손상됐다고 알린다. */
 function showOwnPendant(): void {
   shared = null;
-  Object.assign(settings, loadSettings());
+  Object.assign(settings, loadSettings() ?? structuredClone(DEFAULT_SETTINGS));
   thread = createThread();
   renderer.setImageFrame(settings.image);
   editor.refresh();
   showBrokenLink();
+}
+
+/** 지금 상태를 저장해 두고 주소에 적는다. 새로고침하거나 주소를 복사해도 같은 펜던트로 열린다. */
+function keepPendant(): void {
+  saveSettings(settings);
+  void storeOwnImage();
+  syncUrl();
+}
+
+/**
+ * 지금 그려진 그림을 저장소에 넣는다. 그림 파일이 없으면 기본 그림이라 저장한 그림을 지운다.
+ * 링크로 받은 그림을 편집할 때는 링크의 그림을 그대로 넣고, 아니면 지금 보이는 부분을 다시 그려 넣는다.
+ */
+async function storeOwnImage(): Promise<void> {
+  if (usingBaseImage) {
+    await clearCustomImage().catch(() => undefined);
+    return;
+  }
+  if (shared?.image) {
+    await saveCustomImage(shared.image).catch(() => showImageSaveError());
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = SHARE_IMAGE_SIZE;
+  canvas.height = SHARE_IMAGE_SIZE;
+  renderer.drawCircleImage(canvas.getContext("2d")!, SHARE_IMAGE_SIZE);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  if (blob) await saveCustomImage(blob).catch(() => showImageSaveError());
+  else showImageSaveError();
+}
+
+/** 그림을 저장소에 넣지 못했을 때 알린다. 주소에 실린 설정은 남는다. */
+function showImageSaveError(): void {
+  const text = "Couldn't save the photo. The address will still open the thread shape.";
+  if (editing) editor.setStatus(text);
+  else {
+    hint.textContent = text;
+    hint.classList.remove("hidden");
+  }
+}
+
+/**
+ * 주소나 다른 탭에서 연 펜던트로 지금 화면을 바꾼다. 편집 중에 붙여 넣어도 그 펜던트를 띄운다.
+ * 링크의 그림은 새로 연 펜던트 것이므로, 받은 그림을 내 그림으로 저장한다.
+ */
+async function openPendant(next: SharedPendant): Promise<void> {
+  shared = next;
+  keepsShape = true;
+  Object.assign(settings, structuredClone(next.settings));
+  renderer.setImageFrame(settings.image);
+  thread = createThread();
+  editor.refresh();
+  hint.classList.remove("hidden");
+  const image = next.image ? await openSharedImage(next.image).catch(() => null) : null;
+  usingBaseImage = image === null;
+  if (image) {
+    renderer.setImage(image);
+    await saveCustomImage(next.image!).catch(() => showImageSaveError());
+    // 받은 그림을 주소에 다시 싣기 위해 지금 크기로 줄여 둔다.
+    lastUrl = location.href;
+    onShareImageChange();
+  } else {
+    void clearCustomImage().catch(() => undefined);
+    showImage(++imageVersion, await loadBaseImage(BASE_IMAGE_URL).catch(() => null));
+  }
+  editor.setStatus(next.image && !image ? "Couldn't open the photo in this link." : "");
+  onShareImageChange();
+  lastUrl = location.href;
+  syncUrl();
+}
+
+/** 처음 상태로 되돌린다. 주소의 # 뒤를 지우고 기본 그림과 처음 실 모양으로 다시 시작한다. */
+async function resetAll(): Promise<void> {
+  shared = null;
+  keepsShape = false;
+  Object.assign(settings, structuredClone(DEFAULT_SETTINGS));
+  renderer.setImageFrame(settings.image);
+  // 지금 켠 휴대폰 흔들기는 그대로 두고 실만 처음 모양으로 놓는다.
+  thread = new Thread(settings.thread.start, settings.thread.end, settings.thread.length, settings.thread.thickness);
+  editor.refresh();
+  usingBaseImage = true;
+  onShareImageChange();
+  void clearCustomImage().catch(() => undefined);
+  hint.textContent = "Grab and shake";
+  hint.classList.remove("hidden");
+  lastUrl = "";
+  syncUrl();
+  showImage(++imageVersion, await loadBaseImage(BASE_IMAGE_URL).catch(() => null));
 }
 
 async function replaceImage(file: File): Promise<void> {
@@ -332,7 +489,10 @@ updateLayout();
 // Safari 에서 긴 링크를 열 때 창 resize 이벤트 없이 캔버스 크기만 바뀐 적이 있다.
 // 처음 잰 크기가 남으면 펜던트가 늘어나 흐린 타원이 되므로, 창 대신 캔버스 크기를 직접 지켜본다.
 new ResizeObserver(updateLayout).observe(canvas);
-void showStartImage();
+// 처음 연 주소가 깨졌으면 화면과 어긋나므로 맞는 주소로 바로 고친다. 열 때도 주소에 지금 상태를 적는다.
+void showStartImage().then(() => syncUrl());
+
+startOverButton.addEventListener("click", () => void resetAll());
 
 function setEditing(next: boolean): void {
   if (next) keepSharedPendant();
@@ -345,7 +505,10 @@ function setEditing(next: boolean): void {
   canvas.classList.toggle("editing", next);
   updateLayout();
   // 저장해 둔 그림이나 받은 그림으로 편집을 열면 링크에 담을 크기를 그때 확인해 보여 준다.
-  if (next && !usingBaseImage && !shareImage) void prepareShareImage();
+  if (next) {
+    void keepPendant();
+    if (!usingBaseImage && !shareImage) void prepareShareImage();
+  }
 }
 
 editButton.addEventListener("click", () => setEditing(true));
@@ -433,7 +596,8 @@ function release(event: PointerEvent): void {
   if (imagePointers.delete(event.pointerId)) {
     if (imagePointers.size === 0) {
       canvas.classList.remove("dragging");
-      saveSettings(settings);
+      syncUrl();
+      void storeOwnImage();
     }
     return;
   }
@@ -444,7 +608,7 @@ function release(event: PointerEvent): void {
     pendant.endGrab();
   } else {
     draggedEnd = null;
-    saveSettings(settings);
+    syncUrl();
   }
 }
 
@@ -459,7 +623,7 @@ canvas.addEventListener(
     if (!editing) return;
     event.preventDefault();
     transformImage(Math.exp(-event.deltaY * WHEEL_ZOOM_RATE), pendantLocal(event), { x: 0, y: 0 });
-    saveSettings(settings);
+    syncUrl();
   },
   { passive: false },
 );
@@ -486,8 +650,9 @@ let phoneAccelTime = -Infinity;
 type MotionEventClass = { requestPermission?: () => Promise<PermissionState> };
 const MotionEvent = window.DeviceMotionEvent as MotionEventClass | undefined;
 // 흔들 수 있는 기기에만 버튼을 보여 준다. iOS 는 권한을 받기 전에는 값을 보내지 않아 센서를 확인할 수 없으므로
-// 처음에는 터치 화면인지로 정하고, 값이 오면 그 값으로 다시 정한다. 센서가 없는 컴퓨터에서는 Chrome 이 빈 값을 한 번 보낸다.
-motionButton.hidden = !(MotionEvent && matchMedia("(pointer: coarse)").matches);
+// 처음에는 터치 화면인지로 정하고, 값이 오면 그 값으로 다시 정한다. 센서가 없는 컴퓨터에서는 Chrome 이 빈 값을 보낸다.
+const touchScreen = matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+motionButton.hidden = !(MotionEvent && touchScreen);
 
 function setMotion(on: boolean): void {
   motionOn = on;
@@ -525,7 +690,8 @@ function toScreen(x: number, y: number): Vec2 {
 window.addEventListener("devicemotion", (event) => {
   const linear = event.acceleration;
   const available = linear?.x != null && linear.y != null;
-  motionButton.hidden = !available;
+  // 휴대폰은 빈 값이 한 번 오더라도 흔들 수 있으므로 버튼을 유지한다. 큰 화면은 센서가 있을 때만 보여 준다.
+  motionButton.hidden = !available && !touchScreen;
   if (!available || !motionOn) return;
   phoneAccel = toScreen(linear.x, linear.y);
   phoneAccelTime = performance.now();

@@ -51,6 +51,9 @@
     <section id="editor" class="editor" aria-label="Edit pendant" hidden>
       <div class="editor-head">
         <p class="editor-tip">Drag the thread ends or the image</p>
+        <button id="edit-start-over" class="icon-button" type="button" aria-label="Start over" title="Start over">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
+        </button>
         <button id="edit-done" class="icon-button primary" type="button" aria-label="Done" title="Done">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
         </button>
@@ -89,6 +92,15 @@
           <input id="image-scale-input" type="range" step="0.01" />
         </label>
         <p id="share-size" class="share-size" role="status"></p>
+      </div>
+      <div class="editor-group">
+        <div class="group-head">
+          <span>Address</span>
+          <a id="address-open" class="icon-button" target="_blank" rel="noopener" aria-label="Open address" title="Open address">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+          </a>
+        </div>
+        <input id="address-text" class="address-text" type="text" readonly aria-label="Address" />
       </div>
       <p id="editor-status" class="editor-status" role="status"></p>
       <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />

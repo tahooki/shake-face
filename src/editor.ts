@@ -24,6 +24,8 @@ export type Editor = {
   setOpen: (open: boolean) => void;
   /** 설정값이 밖에서 바뀌었을 때 슬라이더를 맞춘다. */
   refresh: () => void;
+  /** 지금 주소를 패널 아래에 보여 준다. 직접 복사하거나 Send 대신 쓸 수 있다. */
+  setAddress: (text: string) => void;
   /** 그림을 열거나 저장하지 못했을 때 패널에 알린다. 빈 문자열이면 지운다. */
   setStatus: (text: string) => void;
   /** 링크에 담을 그림의 크기와 한도를 그림 묶음 아래에 보여 준다. 빈 문자열이면 지운다. */
@@ -35,6 +37,7 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
   const panel = document.querySelector<HTMLElement>("#editor")!;
   const status = document.querySelector<HTMLElement>("#editor-status")!;
   const shareSize = document.querySelector<HTMLElement>("#share-size")!;
+  const addressBox = document.querySelector<HTMLInputElement>("#address-text")!;
   const fileInput = document.querySelector<HTMLInputElement>("#image-input")!;
   const lengthInput = document.querySelector<HTMLInputElement>("#length-input")!;
   const imageScaleInput = document.querySelector<HTMLInputElement>("#image-scale-input")!;
@@ -96,6 +99,13 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
   document.querySelector("#edit-done")!.addEventListener("click", options.onDone);
   refresh();
 
+  // 주소 상자는 늘 지금 주소를 보여 주기만 한다. 고쳐 써도 주소창이 바뀌지 않게 읽기 전용으로 둔다.
+  addressBox.addEventListener("focus", () => addressBox.select());
+  addressBox.addEventListener("click", () => addressBox.select());
+  addressBox.addEventListener("change", () => {
+    addressBox.value = addressBox.defaultValue;
+  });
+
   return {
     setOpen: (open) => {
       panel.hidden = !open;
@@ -103,6 +113,12 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
       refresh();
     },
     refresh,
+    setAddress: (text) => {
+      addressBox.value = text;
+      addressBox.defaultValue = text;
+      addressBox.title = text;
+      document.querySelector<HTMLAnchorElement>("#address-open")!.href = text;
+    },
     setStatus: (text) => {
       status.textContent = text;
     },
