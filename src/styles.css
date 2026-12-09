@@ -8,6 +8,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -55,10 +59,6 @@ body {
   pointer-events: none;
 }
 
-.dock[hidden] {
-  display: none;
-}
-
 .hint {
   margin: 0;
   font-size: 15px;
@@ -72,22 +72,35 @@ body {
 
 .dock-actions {
   display: flex;
-  gap: 10px;
+  gap: 12px;
+}
+
+.icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .dock-button {
-  min-width: 96px;
-  padding: 11px 24px;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
   border: none;
-  border-radius: 999px;
+  border-radius: 50%;
   background: #2f2b26;
   box-shadow: 0 4px 14px rgba(47, 43, 38, 0.22);
   color: #fff;
   font: inherit;
-  font-size: 15px;
-  font-weight: 500;
   cursor: pointer;
   pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .dock-button.secondary {
@@ -101,6 +114,45 @@ body {
   cursor: default;
 }
 
+.gif-label {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.dock-button .cancel-icon,
+.dock-button.cancel .gif-label {
+  display: none;
+}
+
+.dock-button.cancel .cancel-icon {
+  display: block;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #d6d0c6;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}
+
+.icon-button .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.icon-button.primary {
+  border-color: #2f2b26;
+  background: #2f2b26;
+  color: #fff;
+}
+
 .editor {
   position: fixed;
   left: 50%;
@@ -109,15 +161,18 @@ body {
   display: grid;
   gap: 12px;
   width: min(440px, 100vw);
-  padding: 16px 18px max(16px, env(safe-area-inset-bottom));
+  padding: 14px 18px max(16px, env(safe-area-inset-bottom));
   border-radius: 18px 18px 0 0;
   background: rgba(255, 255, 255, 0.95);
   box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.1);
   font-size: 14px;
 }
 
-.editor[hidden] {
-  display: none;
+.editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .editor-tip {
@@ -125,47 +180,36 @@ body {
   color: #776f64;
 }
 
+.editor-group {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #ece7df;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.group-head span {
+  flex: 1;
+  font-weight: 600;
+}
+
 .editor .slider {
   display: grid;
-  gap: 4px;
+  grid-template-columns: 76px 1fr;
+  align-items: center;
+  gap: 10px;
+  color: #776f64;
 }
 
 .editor input[type="range"] {
   width: 100%;
   margin: 0;
   accent-color: #2f2b26;
-}
-
-.editor-row {
-  display: flex;
-  gap: 8px;
-}
-
-.editor-row > * {
-  flex: 1;
-}
-
-.editor button,
-.editor .button,
-.gif-dialog button,
-.gif-dialog .button {
-  padding: 10px 6px;
-  border: 1px solid #d6d0c6;
-  border-radius: 10px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-  text-align: center;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.editor .primary,
-.gif-dialog .primary {
-  border-color: #2f2b26;
-  background: #2f2b26;
-  color: #fff;
 }
 
 .editor-status {
@@ -177,7 +221,7 @@ body {
   display: none;
 }
 
-.gif-dialog {
+.capture-dialog {
   width: min(360px, calc(100vw - 32px));
   padding: 16px;
   border: none;
@@ -185,19 +229,28 @@ body {
   background: #fff;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
   color: inherit;
-  font-size: 14px;
 }
 
-.gif-dialog::backdrop {
+.capture-dialog::backdrop {
   background: rgba(47, 43, 38, 0.35);
 }
 
-.gif-preview {
+.capture-preview {
   display: block;
   width: 100%;
   aspect-ratio: 1;
   margin-bottom: 12px;
   border-radius: 12px;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.dialog-actions .icon-button {
+  flex: 1;
+  height: 44px;
 }
 
 @media (min-width: 900px) {

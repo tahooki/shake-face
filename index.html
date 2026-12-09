@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
@@ -9,46 +9,78 @@
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <canvas id="stage" aria-label="흔들 수 있는 얼굴 펜던트"></canvas>
+    <canvas id="stage" aria-label="Wobble face pendant"></canvas>
     <div id="dock" class="dock">
-      <p id="hint" class="hint" role="status">펜던트를 잡고 흔들어 보세요</p>
+      <p id="hint" class="hint" role="status">Grab and shake</p>
       <div class="dock-actions">
-        <button id="gif-open" class="dock-button secondary" type="button">GIF</button>
-        <button id="edit-open" class="dock-button" type="button">편집</button>
+        <button id="photo-save" class="dock-button secondary" type="button" aria-label="Save image" title="Save image">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" /></svg>
+        </button>
+        <button id="gif-open" class="dock-button secondary" type="button" aria-label="Record GIF" title="Record GIF">
+          <span class="gif-label">GIF</span>
+          <svg class="icon cancel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
+        <button id="edit-open" class="dock-button" type="button" aria-label="Edit" title="Edit">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></svg>
+        </button>
       </div>
     </div>
-    <section id="editor" class="editor" aria-label="펜던트 편집" hidden>
-      <p class="editor-tip">실 끝 점이나 그림을 끌어 옮기세요</p>
-      <label class="slider">
-        <span>실 길이</span>
-        <input id="length-input" type="range" step="0.01" />
-      </label>
-      <label class="slider">
-        <span>실 굵기</span>
-        <input id="thickness-input" type="range" min="0.01" max="0.04" step="0.001" />
-      </label>
-      <label class="slider">
-        <span>그림 크기</span>
-        <input id="image-scale-input" type="range" step="0.01" />
-      </label>
-      <div class="editor-row">
-        <button id="image-replace" type="button">그림 바꾸기</button>
-        <a id="image-download" class="button" download="wobble-face-base.png">기본 그림 받기</a>
-        <button id="image-reset" type="button">기본 그림으로</button>
+    <section id="editor" class="editor" aria-label="Edit pendant" hidden>
+      <div class="editor-head">
+        <p class="editor-tip">Drag the thread ends or the image</p>
+        <button id="edit-done" class="icon-button primary" type="button" aria-label="Done" title="Done">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+        </button>
+      </div>
+      <div class="editor-group">
+        <div class="group-head">
+          <span>Thread</span>
+          <button id="thread-reset" class="icon-button" type="button" aria-label="Reset thread" title="Reset thread">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
+          </button>
+        </div>
+        <label class="slider">
+          <span>Length</span>
+          <input id="length-input" type="range" step="0.01" />
+        </label>
+        <label class="slider">
+          <span>Thickness</span>
+          <input id="thickness-input" type="range" min="0.01" max="0.04" step="0.001" />
+        </label>
+      </div>
+      <div class="editor-group">
+        <div class="group-head">
+          <span>Image</span>
+          <button id="image-replace" class="icon-button" type="button" aria-label="Upload image" title="Upload image">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h6" /><path d="M19 2v6" /><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /><circle cx="9" cy="9" r="2" /></svg>
+          </button>
+          <a id="image-download" class="icon-button" download="wobble-face-base.png" aria-label="Download base image" title="Download base image">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg>
+          </a>
+          <button id="image-reset" class="icon-button" type="button" aria-label="Use base image" title="Use base image">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
+          </button>
+        </div>
+        <label class="slider">
+          <span>Zoom</span>
+          <input id="image-scale-input" type="range" step="0.01" />
+        </label>
       </div>
       <p id="editor-status" class="editor-status" role="status"></p>
-      <div class="editor-row">
-        <button id="thread-reset" type="button">실 되돌리기</button>
-        <button id="edit-done" class="primary" type="button">완료</button>
-      </div>
       <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
     </section>
-    <dialog id="gif-dialog" class="gif-dialog" aria-label="만든 GIF">
-      <img id="gif-preview" class="gif-preview" alt="녹화한 펜던트 GIF" />
-      <div class="editor-row">
-        <a id="gif-save" class="button primary" download="wobble-face.gif">저장</a>
-        <button id="gif-share" type="button" hidden>공유</button>
-        <button id="gif-close" type="button">닫기</button>
+    <dialog id="capture-dialog" class="capture-dialog" aria-label="Save">
+      <img id="capture-preview" class="capture-preview" alt="Pendant capture" />
+      <div class="dialog-actions">
+        <a id="capture-save" class="icon-button primary" aria-label="Save" title="Save">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg>
+        </a>
+        <button id="capture-share" class="icon-button" type="button" aria-label="Share" title="Share" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.59 13.51 6.83 3.98" /><path d="m15.41 6.51-6.82 3.98" /></svg>
+        </button>
+        <button id="capture-close" class="icon-button" type="button" aria-label="Close" title="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
       </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>

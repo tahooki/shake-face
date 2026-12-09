@@ -8,7 +8,7 @@ import {
   type Vec2,
 } from "./config";
 import { mountEditor } from "./editor";
-import { mountGifMaker } from "./gif";
+import { mountCapture } from "./capture";
 import { clearCustomImage, loadBaseImage, loadCustomImage, prepareImage, saveCustomImage } from "./imageStore";
 import { Pendant } from "./pendant";
 import { Renderer } from "./render";
@@ -31,8 +31,9 @@ const dock = document.querySelector<HTMLElement>("#dock")!;
 const hint = document.querySelector<HTMLElement>("#hint")!;
 const editButton = document.querySelector<HTMLButtonElement>("#edit-open")!;
 const editorPanel = document.querySelector<HTMLElement>("#editor")!;
+const photoButton = document.querySelector<HTMLButtonElement>("#photo-save")!;
 const gifButton = document.querySelector<HTMLButtonElement>("#gif-open")!;
-const gifDialog = document.querySelector<HTMLDialogElement>("#gif-dialog")!;
+const captureDialog = document.querySelector<HTMLDialogElement>("#capture-dialog")!;
 
 const settings = loadSettings();
 const renderer = new Renderer(canvas);
@@ -81,14 +82,16 @@ const editor = mountEditor(settings, {
   onDone: () => setEditing(false),
 });
 
-const gifMaker = mountGifMaker({
+const capture = mountCapture({
   drawFrame: (context, size) => renderer.drawCapture(context, size, pendant, thread),
   hint,
-  button: gifButton,
-  dialog: gifDialog,
-  // 녹화 중에 편집 모드로 들어가면 손잡이가 GIF 에 담기므로 편집 버튼을 숨긴다.
+  gifButton,
+  photoButton,
+  dialog: captureDialog,
+  // GIF 녹화 중에는 녹화 취소 버튼만 남긴다.
   onActiveChange: (active) => {
     editButton.hidden = active;
+    photoButton.hidden = active;
   },
 });
 
@@ -148,13 +151,13 @@ async function replaceImage(file: File): Promise<void> {
     return;
   }
   if (!prepared) {
-    editor.setStatus("이 파일은 열 수 없어요. PNG, JPEG, WebP 그림을 골라 주세요.");
+    editor.setStatus("Can't open this file. Use PNG, JPEG or WebP.");
     return;
   }
   resetImageFrame();
   renderer.setImage(prepared.bitmap);
   await saveCustomImage(prepared.blob).catch(() => {
-    editor.setStatus("그림을 저장하지 못해서 새로고침하면 전에 쓰던 그림으로 돌아가요.");
+    editor.setStatus("Couldn't save the image. It will be gone after reload.");
   });
 }
 
@@ -163,10 +166,10 @@ async function useBaseImage(): Promise<void> {
   editor.setStatus("");
   resetImageFrame();
   void clearCustomImage().catch(() => {
-    editor.setStatus("바꾼 그림을 지우지 못해서 새로고침하면 다시 보여요.");
+    editor.setStatus("Couldn't remove the image. It will be back after reload.");
   });
   const base = await loadBaseImage(BASE_IMAGE_URL).catch(() => null);
-  if (!base && version === imageVersion) editor.setStatus("기본 그림을 불러오지 못했어요.");
+  if (!base && version === imageVersion) editor.setStatus("Couldn't load the base image.");
   showImage(version, base);
 }
 
@@ -250,7 +253,7 @@ canvas.addEventListener("pointerdown", (event) => {
   } else {
     pendant.startGrab(renderer.toWorld(event.clientX, event.clientY));
     hint.classList.add("hidden");
-    gifMaker.onGrab(performance.now());
+    capture.onGrab(performance.now());
   }
   activePointer = event.pointerId;
   canvas.setPointerCapture(event.pointerId);
@@ -316,12 +319,12 @@ canvas.addEventListener(
 );
 
 // 그림 파일을 화면에 끌어다 놓아도 바꾼다. 결과와 오류 안내를 볼 수 있게 편집 모드를 연다.
-// GIF 창이 열려 있을 때는 미리보기 GIF 를 끌다 놓은 것이므로 그림을 바꾸지 않는다.
+// 저장 창이 열려 있을 때는 미리보기 그림을 끌다 놓은 것이므로 그림을 바꾸지 않는다.
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
   event.preventDefault();
   const file = event.dataTransfer?.files[0];
-  if (!file || gifDialog.open) return;
+  if (!file || captureDialog.open) return;
   setEditing(true);
   void replaceImage(file);
 });
@@ -341,7 +344,7 @@ function frame(now: number): void {
     accumulator -= STEP;
   }
   renderer.draw(pendant, thread, editing, draggedEnd);
-  gifMaker.onFrame(now);
+  capture.onFrame(now);
   requestAnimationFrame(frame);
 }
 
