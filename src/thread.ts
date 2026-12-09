@@ -12,7 +12,7 @@ export type FrameMotion = {
  * 실과 바닥판 사이의 정지 마찰 계수. 폴리에틸렌과 강철 사이의 값(약 0.2)이다.
  * 실은 무게에 이 계수를 곱한 힘보다 센 관성력을 받아야 움직이기 시작한다.
  */
-const STATIC_FRICTION = 0.2;
+export const STATIC_FRICTION = 0.2;
 /** 미끄러지는 실의 운동 마찰 계수. 마른 마찰에서 운동 마찰 계수는 보통 정지 마찰 계수보다 작아서 그보다 조금 낮게 둔다. */
 const KINETIC_FRICTION = 0.15;
 /**

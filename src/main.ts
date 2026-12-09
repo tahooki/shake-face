@@ -22,7 +22,7 @@ import {
   type ShareImage,
   type SharedPendant,
 } from "./share";
-import { Thread, type ThreadEnd } from "./thread";
+import { STATIC_FRICTION, Thread, type ThreadEnd } from "./thread";
 
 /** 물리 계산 간격. 실이 자기 자신을 뚫고 지나가지 않도록 화면 주사율보다 촘촘하게 계산한다. */
 const STEP = 1 / 480;
@@ -36,6 +36,8 @@ const METERS_PER_CSS_PIXEL = 0.0254 / 96;
 const WHEEL_ZOOM_RATE = 0.0015;
 /** 그림을 옮기거나 키우는 동안 매번 줄이지 않도록, 손을 멈추고 이만큼 지나면 링크용 그림을 줄인다. */
 const SHARE_IMAGE_DELAY_MS = 600;
+/** 휴대폰 움직임 값이 이보다 오래 오지 않으면 휴대폰이 멈춘 것으로 본다. 기기는 보통 1/60초마다 값을 보낸다. */
+const MOTION_TIMEOUT_MS = 100;
 const BASE_IMAGE_URL = `${import.meta.env.BASE_URL}base-face.png`;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
@@ -45,6 +47,7 @@ const editButton = document.querySelector<HTMLButtonElement>("#edit-open")!;
 const editorPanel = document.querySelector<HTMLElement>("#editor")!;
 const photoButton = document.querySelector<HTMLButtonElement>("#photo-save")!;
 const gifButton = document.querySelector<HTMLButtonElement>("#gif-open")!;
+const motionButton = document.querySelector<HTMLButtonElement>("#motion-toggle")!;
 const linkButton = document.querySelector<HTMLButtonElement>("#link-open")!;
 const captureDialog = document.querySelector<HTMLDialogElement>("#capture-dialog")!;
 const linkDialog = document.querySelector<HTMLDialogElement>("#link-dialog")!;
@@ -347,6 +350,12 @@ function setEditing(next: boolean): void {
 
 editButton.addEventListener("click", () => setEditing(true));
 
+/** 펜던트를 잡거나 휴대폰을 세게 흔들면 안내를 숨기고, GIF 녹화를 기다리던 중이면 녹화를 시작한다. */
+function startShake(now: number): void {
+  hint.classList.add("hidden");
+  capture.onGrab(now);
+}
+
 /** 화면 좌표를 펜던트 안쪽 좌표로 바꾼다. 실 고정점은 이 좌표로 저장된다. */
 function pendantLocal(event: MouseEvent): Vec2 {
   const world = renderer.toWorld(event.clientX, event.clientY);
@@ -390,8 +399,7 @@ canvas.addEventListener("pointerdown", (event) => {
     dragOffset = { x: end.x - local.x, y: end.y - local.y };
   } else {
     pendant.startGrab(renderer.toWorld(event.clientX, event.clientY));
-    hint.classList.add("hidden");
-    capture.onGrab(performance.now());
+    startShake(performance.now());
   }
   activePointer = event.pointerId;
   canvas.setPointerCapture(event.pointerId);
@@ -467,6 +475,64 @@ window.addEventListener("drop", (event) => {
   void replaceImage(file);
 });
 
+// 휴대폰 흔들기. 화면 속 펜던트는 휴대폰과 함께 움직이므로 휴대폰 가속도를 펜던트 가속도로 보고 실에 관성력을 건다.
+// 손으로만 흔들고 싶을 수도 있어 켜고 끄는 버튼을 두고 처음에는 꺼 둔다. 편집 중에는 손으로 흔들 때처럼 실이 움직이지 않는다.
+let motionOn = false;
+/** 마지막으로 받은 휴대폰 가속도 (m/s²). 화면 좌표라 x 는 오른쪽, y 는 아래쪽이다. */
+let phoneAccel: Vec2 = { x: 0, y: 0 };
+let phoneAccelTime = -Infinity;
+
+/** iOS Safari 는 버튼을 누를 때 권한을 받아야 움직임 값을 보낸다. 권한이 필요 없는 브라우저는 바로 허락하거나 이 함수가 없다. */
+type MotionEventClass = { requestPermission?: () => Promise<PermissionState> };
+const MotionEvent = window.DeviceMotionEvent as MotionEventClass | undefined;
+// 흔들 수 있는 기기에만 버튼을 보여 준다. iOS 는 권한을 받기 전에는 값을 보내지 않아 센서를 확인할 수 없으므로
+// 처음에는 터치 화면인지로 정하고, 값이 오면 그 값으로 다시 정한다. 센서가 없는 컴퓨터에서는 Chrome 이 빈 값을 한 번 보낸다.
+motionButton.hidden = !(MotionEvent && matchMedia("(pointer: coarse)").matches);
+
+function setMotion(on: boolean): void {
+  motionOn = on;
+  motionButton.setAttribute("aria-pressed", String(on));
+  motionButton.classList.toggle("secondary", !on);
+}
+
+motionButton.addEventListener("click", async () => {
+  if (motionOn) {
+    setMotion(false);
+    return;
+  }
+  // 권한 요청은 버튼을 누른 그 순간에 해야 iOS 가 권한 창을 띄운다.
+  const permission = MotionEvent?.requestPermission ? await MotionEvent.requestPermission().catch(() => "denied") : "granted";
+  if (permission !== "granted") {
+    hint.textContent = "Motion access denied";
+    hint.classList.remove("hidden");
+    return;
+  }
+  setMotion(true);
+});
+
+/**
+ * 기기 좌표의 가속도를 화면 좌표로 바꾼다. 기기 좌표는 휴대폰을 세로로 든 모양 기준으로 x 가 오른쪽, y 가 위쪽이고,
+ * 화면이 가로로 돌아가도 그대로다. 화면이 돌아간 각도만큼 돌린 뒤 캔버스는 y 가 아래쪽이라 y 를 뒤집는다.
+ */
+function toScreen(x: number, y: number): Vec2 {
+  const angle = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { x: x * cos - y * sin, y: -(x * sin + y * cos) };
+}
+
+// 기울이기만 해도 실이 움직이지 않도록 중력을 뺀 가속도(acceleration)만 쓴다.
+window.addEventListener("devicemotion", (event) => {
+  const linear = event.acceleration;
+  const available = linear?.x != null && linear.y != null;
+  motionButton.hidden = !available;
+  if (!available || !motionOn) return;
+  phoneAccel = toScreen(linear.x, linear.y);
+  phoneAccelTime = performance.now();
+  // 실이 정지 마찰을 이기고 움직이기 시작할 만큼 세게 흔들면 펜던트를 잡은 것과 같이 본다.
+  if (!editing && Math.hypot(phoneAccel.x, phoneAccel.y) >= STATIC_FRICTION * GRAVITY) startShake(phoneAccelTime);
+});
+
 let accumulator = 0;
 let lastTime = performance.now();
 
@@ -475,10 +541,14 @@ function frame(now: number): void {
   lastTime = now;
   // 화면에 보이는 펜던트를 그 크기 그대로의 실제 물건으로 보고 중력을 펜던트 반지름 단위로 바꾼다.
   // 펜던트는 손가락이 움직인 만큼 따라가므로, 실이 받는 관성력도 실제 손 움직임과 같은 크기가 된다.
-  const gravity = GRAVITY / (renderer.pendantRadius * METERS_PER_CSS_PIXEL);
+  const radiiPerMeter = 1 / (renderer.pendantRadius * METERS_PER_CSS_PIXEL);
+  const gravity = GRAVITY * radiiPerMeter;
+  const phoneMoving = motionOn && !editing && now - phoneAccelTime < MOTION_TIMEOUT_MS;
+  const phone = phoneMoving ? { x: phoneAccel.x * radiiPerMeter, y: phoneAccel.y * radiiPerMeter } : { x: 0, y: 0 };
   while (accumulator >= STEP) {
     pendant.step(STEP);
-    thread.step(STEP, { accel: pendant.acceleration(), gravity });
+    const hand = pendant.acceleration();
+    thread.step(STEP, { accel: { x: hand.x + phone.x, y: hand.y + phone.y }, gravity });
     accumulator -= STEP;
   }
   renderer.draw(pendant, thread, editing, draggedEnd);

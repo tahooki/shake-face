@@ -129,6 +129,11 @@ body {
   display: block;
 }
 
+.dock-button[aria-pressed="true"] .off-icon,
+.dock-button[aria-pressed="false"] .on-icon {
+  display: none;
+}
+
 .corner-button {
   position: fixed;
   top: max(16px, env(safe-area-inset-top));
