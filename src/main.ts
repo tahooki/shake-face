@@ -12,6 +12,7 @@ import { mountCapture } from "./capture";
 import { clearCustomImage, loadBaseImage, loadCustomImage, prepareImage, saveCustomImage } from "./imageStore";
 import { Pendant } from "./pendant";
 import { Renderer } from "./render";
+import { createShareLink, mountLinkShare, openSharedImage, readShareLink, type SharedPendant } from "./share";
 import { Thread, type ThreadEnd } from "./thread";
 
 /** 물리 계산 간격. 실이 자기 자신을 뚫고 지나가지 않도록 화면 주사율보다 촘촘하게 계산한다. */
@@ -33,9 +34,19 @@ const editButton = document.querySelector<HTMLButtonElement>("#edit-open")!;
 const editorPanel = document.querySelector<HTMLElement>("#editor")!;
 const photoButton = document.querySelector<HTMLButtonElement>("#photo-save")!;
 const gifButton = document.querySelector<HTMLButtonElement>("#gif-open")!;
+const linkButton = document.querySelector<HTMLButtonElement>("#link-open")!;
 const captureDialog = document.querySelector<HTMLDialogElement>("#capture-dialog")!;
+const linkDialog = document.querySelector<HTMLDialogElement>("#link-dialog")!;
 
-const settings = loadSettings();
+// 공유 링크로 들어왔으면 링크의 펜던트를 띄운다. 내 펜던트는 받은 펜던트를 편집할 때까지 저장소에 그대로 둔다.
+let shared: SharedPendant | null = null;
+let brokenLink = false;
+try {
+  shared = readShareLink(location.hash);
+} catch {
+  brokenLink = true;
+}
+const settings = shared?.settings ?? loadSettings();
 const renderer = new Renderer(canvas);
 renderer.setImageFrame(settings.image);
 const pendant = new Pendant();
@@ -88,12 +99,44 @@ const capture = mountCapture({
   gifButton,
   photoButton,
   dialog: captureDialog,
-  // GIF 녹화 중에는 녹화 취소 버튼만 남긴다.
   onActiveChange: (active) => {
+    // GIF 녹화 중에는 녹화 취소 버튼만 남긴다.
     editButton.hidden = active;
     photoButton.hidden = active;
+    linkButton.hidden = active;
   },
 });
+
+mountLinkShare({
+  button: linkButton,
+  dialog: linkDialog,
+  createLink: () =>
+    createShareLink(
+      location.href.split("#")[0],
+      settings,
+      usingBaseImage ? null : (context, size) => renderer.drawCircleImage(context, size),
+    ),
+});
+
+if (brokenLink) showBrokenLink();
+
+function showBrokenLink(): void {
+  hint.textContent = "This link is broken";
+  hint.classList.remove("hidden");
+}
+
+/** 링크로 받은 펜던트를 편집하려 하면 내 펜던트로 저장하고, 주소에서 링크 데이터를 지운다. */
+function keepSharedPendant(): void {
+  if (!shared) return;
+  saveSettings(settings);
+  const saving = shared.image ? saveCustomImage(shared.image) : clearCustomImage();
+  void saving.catch(() => editor.setStatus("Couldn't save the image. It will be gone after reload."));
+  history.replaceState(null, "", location.pathname + location.search);
+  shared = null;
+}
+
+// 열린 화면에 다른 공유 링크를 붙여 넣으면 주소의 # 뒤만 바뀌어 페이지를 새로 읽지 않으므로 다시 연다.
+window.addEventListener("hashchange", () => location.reload());
 
 /**
  * 그림을 펜던트 좌표의 pivot 을 중심으로 ratio 배 키운 뒤 shift 만큼 옮긴다.
@@ -126,6 +169,8 @@ function resetImageFrame(): void {
 
 // 그림은 불러오는 데 시간이 걸리므로, 늦게 끝난 이전 요청이 나중에 고른 그림을 덮지 않게 요청마다 번호를 매긴다.
 let imageVersion = 0;
+/** 기본 그림을 띄우고 있으면 true 다. 공유 링크에 그림을 담을지를 정한다. */
+let usingBaseImage = true;
 
 function showImage(version: number, image: ImageBitmap | null): void {
   if (!image) return;
@@ -133,13 +178,35 @@ function showImage(version: number, image: ImageBitmap | null): void {
   else image.close();
 }
 
-/** 저장해 둔 그림이 있으면 그 그림을, 없거나 열 수 없으면 기본 그림을 띄운다. */
+/**
+ * 공유 링크로 들어왔으면 링크의 그림을, 아니면 저장해 둔 그림을 띄운다.
+ * 그런 그림이 없거나 열 수 없으면 기본 그림을 띄운다.
+ */
 async function showStartImage(): Promise<void> {
   const version = ++imageVersion;
-  const saved = await loadCustomImage().catch(() => undefined);
-  const custom = saved ? await createImageBitmap(saved).catch(() => null) : null;
+  let custom: ImageBitmap | null = null;
+  if (shared?.image) {
+    custom = await openSharedImage(shared.image).catch(() => null);
+    if (!custom) showOwnPendant();
+  }
+  if (!shared) {
+    const saved = await loadCustomImage().catch(() => undefined);
+    custom = saved ? await createImageBitmap(saved).catch(() => null) : null;
+  }
   // 기본 그림도 못 불러오면 빈 카드 위에서 실만 흔든다.
-  showImage(version, custom ?? (await loadBaseImage(BASE_IMAGE_URL).catch(() => null)));
+  const image = custom ?? (await loadBaseImage(BASE_IMAGE_URL).catch(() => null));
+  if (version === imageVersion) usingBaseImage = custom === null;
+  showImage(version, image);
+}
+
+/** 그림이 잘린 공유 링크로 들어오면 저장해 둔 내 펜던트를 대신 띄우고 링크가 손상됐다고 알린다. */
+function showOwnPendant(): void {
+  shared = null;
+  Object.assign(settings, loadSettings());
+  thread = createThread();
+  renderer.setImageFrame(settings.image);
+  editor.refresh();
+  showBrokenLink();
 }
 
 async function replaceImage(file: File): Promise<void> {
@@ -156,6 +223,7 @@ async function replaceImage(file: File): Promise<void> {
   }
   resetImageFrame();
   renderer.setImage(prepared.bitmap);
+  usingBaseImage = false;
   await saveCustomImage(prepared.blob).catch(() => {
     editor.setStatus("Couldn't save the image. It will be gone after reload.");
   });
@@ -165,6 +233,7 @@ async function useBaseImage(): Promise<void> {
   const version = ++imageVersion;
   editor.setStatus("");
   resetImageFrame();
+  usingBaseImage = true;
   void clearCustomImage().catch(() => {
     editor.setStatus("Couldn't remove the image. It will be back after reload.");
   });
@@ -198,6 +267,7 @@ window.addEventListener("resize", updateLayout);
 void showStartImage();
 
 function setEditing(next: boolean): void {
+  if (next) keepSharedPendant();
   editing = next;
   pendant.endGrab();
   imagePointers.clear();
@@ -319,12 +389,12 @@ canvas.addEventListener(
 );
 
 // 그림 파일을 화면에 끌어다 놓아도 바꾼다. 결과와 오류 안내를 볼 수 있게 편집 모드를 연다.
-// 저장 창이 열려 있을 때는 미리보기 그림을 끌다 놓은 것이므로 그림을 바꾸지 않는다.
+// 창이 열려 있을 때는 미리보기 그림을 끌다 놓았을 수 있고 창 뒤라 결과도 보이지 않으므로 그림을 바꾸지 않는다.
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
   event.preventDefault();
   const file = event.dataTransfer?.files[0];
-  if (!file || captureDialog.open) return;
+  if (!file || captureDialog.open || linkDialog.open) return;
   setEditing(true);
   void replaceImage(file);
 });

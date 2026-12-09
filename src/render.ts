@@ -168,16 +168,7 @@ export class Renderer {
     c.clip();
     c.fillStyle = CARD_FALLBACK;
     c.fillRect(0, 0, size, size);
-    if (this.image) {
-      // frame.scale 이 1이면 짧은 변을 원 지름에 맞춰 원을 꽉 채운다.
-      const scale = (size / Math.min(this.image.width, this.image.height)) * this.frame.scale;
-      const drawWidth = this.image.width * scale;
-      const drawHeight = this.image.height * scale;
-      const centerX = (size / 2) * (1 + this.frame.x);
-      const centerY = (size / 2) * (1 + this.frame.y);
-      c.imageSmoothingQuality = "high";
-      c.drawImage(this.image, centerX - drawWidth / 2, centerY - drawHeight / 2, drawWidth, drawHeight);
-    }
+    this.drawFramedImage(c, size);
     // 케이스 벽 가까이가 살짝 어두워 보이게 한다.
     const shade = c.createRadialGradient(size / 2, size / 2, size * 0.36, size / 2, size / 2, size / 2);
     shade.addColorStop(0, "rgba(60, 45, 30, 0)");
@@ -186,6 +177,34 @@ export class Renderer {
     c.fillStyle = shade;
     c.fillRect(0, 0, size, size);
     c.restore();
+  }
+
+  /**
+   * 원 안에 보이는 그림을 size px 정사각형에 그린다. 그림이 덮지 않는 자리와 원 밖은 바탕색으로 칠한다.
+   * 공유 링크에 넣을 그림을 만들 때 쓴다. 원 밖을 한 색으로 칠해 두면 압축한 파일이 작아진다.
+   */
+  drawCircleImage(context: CanvasRenderingContext2D, size: number): void {
+    context.fillStyle = CARD_FALLBACK;
+    context.fillRect(0, 0, size, size);
+    context.save();
+    context.beginPath();
+    context.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+    context.clip();
+    this.drawFramedImage(context, size);
+    context.restore();
+  }
+
+  /** 그림을 정해 둔 자리와 크기로 그린다. size 는 원 지름(px)이다. */
+  private drawFramedImage(c: CanvasRenderingContext2D, size: number): void {
+    if (!this.image) return;
+    // frame.scale 이 1이면 짧은 변을 원 지름에 맞춰 원을 꽉 채운다.
+    const scale = (size / Math.min(this.image.width, this.image.height)) * this.frame.scale;
+    const drawWidth = this.image.width * scale;
+    const drawHeight = this.image.height * scale;
+    const centerX = (size / 2) * (1 + this.frame.x);
+    const centerY = (size / 2) * (1 + this.frame.y);
+    c.imageSmoothingQuality = "high";
+    c.drawImage(this.image, centerX - drawWidth / 2, centerY - drawHeight / 2, drawWidth, drawHeight);
   }
 
   /** 그림자 흐림과 거리는 변환을 받지 않아 캔버스 px 로 정한다. */

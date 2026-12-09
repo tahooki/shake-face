@@ -35,7 +35,7 @@ const SPACING_REGULARIZATION = 1e-6;
 /** 실 길이는 두 고정점 직선거리의 이 배수보다 짧아지지 않는다. 팽팽하게 당겨진 실은 계산이 불안정하다. */
 const MIN_SLACK = 1.05;
 /** 두 고정점 사이에 남기는 최소 거리. 두 점이 겹치면 얼굴 바깥쪽 방향을 정할 수 없다. */
-const MIN_END_GAP = 0.1;
+export const MIN_END_GAP = 0.1;
 
 /** 실의 위쪽 고정점(start)과 아래쪽 고정점(end) */
 export type ThreadEnd = "start" | "end";
