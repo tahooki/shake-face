@@ -272,6 +272,7 @@ function setEditing(next: boolean): void {
   pendant.endGrab();
   imagePointers.clear();
   dock.hidden = next;
+  linkButton.hidden = next;
   editor.setOpen(next);
   canvas.classList.toggle("editing", next);
   updateLayout();

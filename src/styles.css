@@ -129,6 +129,24 @@ body {
   display: block;
 }
 
+.corner-button {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(47, 43, 38, 0.12);
+  color: #2f2b26;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .icon-button {
   display: grid;
   place-items: center;
