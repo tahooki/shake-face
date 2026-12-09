@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>wobble-face</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <canvas id="stage" aria-label="흔들 수 있는 얼굴 펜던트"></canvas>
+    <div id="dock" class="dock">
+      <p id="hint" class="hint">펜던트를 잡고 흔들어 보세요</p>
+      <button id="edit-open" class="edit-open" type="button">편집</button>
+    </div>
+    <section id="editor" class="editor" aria-label="펜던트 편집" hidden>
+      <p class="editor-tip">실 끝 점이나 그림을 끌어 옮기세요</p>
+      <label class="slider">
+        <span>실 길이</span>
+        <input id="length-input" type="range" step="0.01" />
+      </label>
+      <label class="slider">
+        <span>실 굵기</span>
+        <input id="thickness-input" type="range" min="0.01" max="0.04" step="0.001" />
+      </label>
+      <label class="slider">
+        <span>그림 크기</span>
+        <input id="image-scale-input" type="range" step="0.01" />
+      </label>
+      <div class="editor-row">
+        <button id="image-replace" type="button">그림 바꾸기</button>
+        <a id="image-download" class="button" download="wobble-face-base.png">기본 그림 받기</a>
+        <button id="image-reset" type="button">기본 그림으로</button>
+      </div>
+      <p id="editor-status" class="editor-status" role="status"></p>
+      <div class="editor-row">
+        <button id="thread-reset" type="button">실 되돌리기</button>
+        <button id="edit-done" class="primary" type="button">완료</button>
+      </div>
+      <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,77 @@
+export type Vec2 = { x: number; y: number };
+
+/** 실 모양. 좌표와 길이는 케이스 안쪽 원의 중심을 (0, 0), 반지름을 1로 둔 값이다. */
+export type ThreadShape = {
+  start: Vec2;
+  end: Vec2;
+  length: number;
+  /** 실 굵기. 기본값은 그림의 선 굵기에 맞췄다. */
+  thickness: number;
+};
+
+/** 원 안에 그린 그림의 자리와 크기. x, y 는 그림 가운데의 좌표다. */
+export type ImageFrame = {
+  x: number;
+  y: number;
+  /** 1이면 그림의 짧은 변이 원 지름과 같아 원을 꽉 채운다. */
+  scale: number;
+};
+
+export type Settings = { thread: ThreadShape; image: ImageFrame };
+
+/** 그림 크기를 바꿀 수 있는 범위. 0.5 이면 그림의 짧은 변이 원 반지름만 해진다. */
+export const MIN_IMAGE_SCALE = 0.5;
+export const MAX_IMAGE_SCALE = 4;
+
+// 고정점은 public/base-face.png 의 머리선 끝과 목 앞선 시작점이다. 실 굵기는 그림의 선 굵기에 맞췄다.
+export const DEFAULT_SETTINGS: Settings = {
+  thread: {
+    start: { x: -0.327, y: -0.646 },
+    end: { x: -0.142, y: 0.225 },
+    length: 1.45,
+    thickness: 0.02,
+  },
+  image: { x: 0, y: 0, scale: 1 },
+};
+
+// 기본 고정점은 기본 그림에 맞춘 값이라, 기본 그림을 바꾸면 번호를 올려 이전 그림에 맞춘 저장값을 읽지 않는다.
+const STORAGE_KEY = "wobble-face.settings.v5";
+
+export function loadSettings(): Settings {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  let saved: unknown = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+  } catch {
+    return settings;
+  }
+  if (!isRecord(saved)) return settings;
+  const thread: Record<string, unknown> = isRecord(saved.thread) ? saved.thread : {};
+  copyNumbers(thread, settings.thread, ["length", "thickness"]);
+  copyNumbers(thread.start, settings.thread.start, ["x", "y"]);
+  copyNumbers(thread.end, settings.thread.end, ["x", "y"]);
+  copyNumbers(saved.image, settings.image, ["x", "y", "scale"]);
+  return settings;
+}
+
+export function saveSettings(settings: Settings): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // 사생활 보호 모드처럼 저장소를 쓸 수 없으면 이번 방문에만 값을 유지한다.
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function copyNumbers<T extends object>(source: unknown, target: T, keys: Array<keyof T>): void {
+  if (!isRecord(source)) return;
+  for (const key of keys) {
+    const value = source[key as string];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      (target[key] as number) = value;
+    }
+  }
+}

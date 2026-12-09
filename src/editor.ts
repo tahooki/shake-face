@@ -1,0 +1,107 @@
+import { MAX_IMAGE_SCALE, MIN_IMAGE_SCALE, type Settings } from "./config";
+
+type EditorOptions = {
+  baseImageUrl: string;
+  /** 지금 고정점 사이에 놓을 수 있는 실 길이의 범위. 길이 슬라이더의 양 끝이 된다. */
+  lengthRange: () => { min: number; max: number };
+  /** 실 길이나 굵기를 바꿨을 때 */
+  onThreadChange: () => void;
+  /** 그림 크기 슬라이더를 움직였을 때. 새 크기를 받는다. */
+  onImageScale: (scale: number) => void;
+  onReplaceImage: (file: File) => void;
+  onUseBaseImage: () => void;
+  onResetThread: () => void;
+  onDone: () => void;
+};
+
+type Slider = {
+  input: HTMLInputElement;
+  read: (settings: Settings) => number;
+  apply: (value: number) => void;
+};
+
+export type Editor = {
+  setOpen: (open: boolean) => void;
+  /** 설정값이 밖에서 바뀌었을 때 슬라이더를 맞춘다. */
+  refresh: () => void;
+  /** 그림을 열거나 저장하지 못했을 때 패널에 알린다. 빈 문자열이면 지운다. */
+  setStatus: (text: string) => void;
+};
+
+/** 편집 패널의 슬라이더와 버튼을 설정과 동작에 잇는다. 실 끝 손잡이 끌기는 main.ts 에서 처리한다. */
+export function mountEditor(settings: Settings, options: EditorOptions): Editor {
+  const panel = document.querySelector<HTMLElement>("#editor")!;
+  const status = document.querySelector<HTMLElement>("#editor-status")!;
+  const fileInput = document.querySelector<HTMLInputElement>("#image-input")!;
+  const lengthInput = document.querySelector<HTMLInputElement>("#length-input")!;
+  const imageScaleInput = document.querySelector<HTMLInputElement>("#image-scale-input")!;
+  // 크기는 배율이라 슬라이더는 log2 값으로 움직인다. 줄일 때와 키울 때 같은 거리를 끌면 같은 비율로 바뀐다.
+  imageScaleInput.min = String(Math.log2(MIN_IMAGE_SCALE));
+  imageScaleInput.max = String(Math.log2(MAX_IMAGE_SCALE));
+  const sliders: Slider[] = [
+    {
+      input: lengthInput,
+      read: (s) => s.thread.length,
+      apply: (v) => {
+        settings.thread.length = v;
+        options.onThreadChange();
+      },
+    },
+    {
+      input: document.querySelector<HTMLInputElement>("#thickness-input")!,
+      read: (s) => s.thread.thickness,
+      apply: (v) => {
+        settings.thread.thickness = v;
+        options.onThreadChange();
+      },
+    },
+    {
+      input: imageScaleInput,
+      read: (s) => Math.log2(s.image.scale),
+      apply: (v) => options.onImageScale(2 ** v),
+    },
+  ];
+
+  const refresh = (): void => {
+    // 고정점을 옮기거나 굵기를 바꾸면 놓을 수 있는 길이가 달라지므로 범위부터 맞춘다.
+    const range = options.lengthRange();
+    lengthInput.min = String(range.min);
+    lengthInput.max = String(range.max);
+    for (const slider of sliders) {
+      slider.input.value = String(slider.read(settings));
+    }
+  };
+
+  for (const slider of sliders) {
+    slider.input.addEventListener("input", () => {
+      slider.apply(Number(slider.input.value));
+      // 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로, 반영하면서 값이 바뀌었을 수 있다.
+      refresh();
+    });
+  }
+
+  document.querySelector<HTMLAnchorElement>("#image-download")!.href = options.baseImageUrl;
+  document.querySelector("#image-replace")!.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    // 같은 파일을 다시 골라도 change 가 오도록 비운다.
+    fileInput.value = "";
+    if (file) options.onReplaceImage(file);
+  });
+  document.querySelector("#image-reset")!.addEventListener("click", options.onUseBaseImage);
+  document.querySelector("#thread-reset")!.addEventListener("click", options.onResetThread);
+  document.querySelector("#edit-done")!.addEventListener("click", options.onDone);
+  refresh();
+
+  return {
+    setOpen: (open) => {
+      panel.hidden = !open;
+      status.textContent = "";
+      refresh();
+    },
+    refresh,
+    setStatus: (text) => {
+      status.textContent = text;
+    },
+  };
+}

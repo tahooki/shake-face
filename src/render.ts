@@ -1,0 +1,306 @@
+import type { ImageFrame, Vec2 } from "./config";
+import type { Pendant } from "./pendant";
+import type { Thread, ThreadEnd } from "./thread";
+
+/** 그림이 원을 다 덮지 못할 때 보이는 바탕색. 기본 그림의 바탕색과 같아서 기본 그림을 옮기거나 줄여도 경계가 보이지 않는다. */
+const CARD_FALLBACK = "#fbeed8";
+/** 기본 그림의 선과 같은 색 */
+const THREAD_COLOR = "#0b0a09";
+/** 펜던트 고리 중심 (펜던트 좌표계) */
+const LOOP_CENTER_Y = -1.115;
+/** 편집 모드 손잡이 크기(화면 px). 손가락으로 잡기 쉽도록 잡히는 범위는 그린 원보다 넓게 둔다. */
+const HANDLE_RADIUS_PX = 9;
+const HANDLE_ACTIVE_RADIUS_PX = 12;
+const HANDLE_REACH_PX = 26;
+const HANDLE_COLOR = "#2f2b26";
+const THREAD_ENDS: ThreadEnd[] = ["start", "end"];
+
+/** 펜던트, 그림, 실, 투명 케이스를 캔버스에 그린다. 그림 단위는 펜던트 반지름이다. */
+export class Renderer {
+  private readonly ctx: CanvasRenderingContext2D;
+  private dpr = 1;
+  private width = 0;
+  private height = 0;
+  private radius = 0;
+  private centerX = 0;
+  private centerY = 0;
+  private card: HTMLCanvasElement | null = null;
+  private image: ImageBitmap | null = null;
+  private frame: ImageFrame = { x: 0, y: 0, scale: 1 };
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas 2D를 쓸 수 없습니다.");
+    this.ctx = ctx;
+  }
+
+  /** 화면에 그린 펜던트 안쪽 원의 반지름 (CSS px) */
+  get pendantRadius(): number {
+    return this.radius;
+  }
+
+  /** 캔버스 크기에 맞춰 펜던트 자리와 크기를 정한다. bottomInset 은 화면 아래를 덮은 패널의 높이(px)다. */
+  resize(bottomInset: number): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this.width = rect.width;
+    this.height = rect.height;
+    this.canvas.width = Math.round(rect.width * this.dpr);
+    this.canvas.height = Math.round(rect.height * this.dpr);
+    const usableHeight = this.height - bottomInset;
+    this.radius = Math.min(this.width * 0.42, usableHeight * 0.34);
+    this.centerX = this.width / 2;
+    this.centerY = usableHeight * 0.48;
+    this.buildCard();
+  }
+
+  /** 카드에 그릴 그림을 바꾼다. 앞 그림은 더 쓰지 않으므로 메모리를 돌려준다. */
+  setImage(image: ImageBitmap): void {
+    this.image?.close();
+    this.image = image;
+    this.buildCard();
+  }
+
+  /** 그림의 자리와 크기를 바꾼다. */
+  setImageFrame(frame: ImageFrame): void {
+    this.frame = { ...frame };
+    this.buildCard();
+  }
+
+  /** 그림 크기가 scale 일 때 그림의 반폭과 반높이 (펜던트 반지름 단위). 그림이 없으면 원 크기로 본다. */
+  imageHalfSize(scale: number): Vec2 {
+    if (!this.image) return { x: scale, y: scale };
+    const shorter = Math.min(this.image.width, this.image.height);
+    return { x: (scale * this.image.width) / shorter, y: (scale * this.image.height) / shorter };
+  }
+
+  /** 화면 좌표를 펜던트 반지름 단위의 위치로 바꾼다. 원점은 펜던트가 쉬는 자리다. */
+  toWorld(clientX: number, clientY: number): Vec2 {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - this.centerX) / this.radius,
+      y: (clientY - rect.top - this.centerY) / this.radius,
+    };
+  }
+
+  /** 편집 모드에서 화면 좌표 가까이에 있는 실 끝 손잡이를 찾는다. 없으면 null 이다. */
+  pickEnd(clientX: number, clientY: number, pendant: Pendant, thread: Thread): ThreadEnd | null {
+    const world = this.toWorld(clientX, clientY);
+    let picked: ThreadEnd | null = null;
+    let nearest = HANDLE_REACH_PX / this.radius;
+    for (const which of THREAD_ENDS) {
+      const point = thread.endPoint(which);
+      const distance = Math.hypot(world.x - pendant.x - point.x, world.y - pendant.y - point.y);
+      if (distance <= nearest) {
+        nearest = distance;
+        picked = which;
+      }
+    }
+    return picked;
+  }
+
+  /** editing 이면 실 양 끝에 손잡이를 그리고, activeEnd 는 끌고 있는 손잡이다. */
+  draw(pendant: Pendant, thread: Thread, editing: boolean, activeEnd: ThreadEnd | null): void {
+    const { ctx } = this;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+
+    ctx.save();
+    ctx.translate(this.centerX + pendant.x * this.radius, this.centerY + pendant.y * this.radius);
+    ctx.scale(this.radius, this.radius);
+    this.drawShadow();
+    this.drawLoop();
+    this.drawBody();
+    if (this.card) ctx.drawImage(this.card, -1, -1, 2, 2);
+    this.drawThread(thread);
+    this.drawGlass();
+    if (editing) this.drawHandles(thread, activeEnd);
+    ctx.restore();
+  }
+
+  private buildCard(): void {
+    if (this.radius === 0) return;
+    const size = Math.ceil(2 * this.radius * this.dpr);
+    // 그림을 옮기거나 키우는 동안 계속 다시 그리므로 크기가 같으면 캔버스를 다시 쓴다.
+    let card = this.card;
+    if (!card || card.width !== size) {
+      card = document.createElement("canvas");
+      card.width = size;
+      card.height = size;
+      this.card = card;
+    }
+    const c = card.getContext("2d");
+    if (!c) return;
+    c.save();
+    c.clearRect(0, 0, size, size);
+    c.beginPath();
+    c.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+    c.clip();
+    c.fillStyle = CARD_FALLBACK;
+    c.fillRect(0, 0, size, size);
+    if (this.image) {
+      // frame.scale 이 1이면 짧은 변을 원 지름에 맞춰 원을 꽉 채운다.
+      const scale = (size / Math.min(this.image.width, this.image.height)) * this.frame.scale;
+      const drawWidth = this.image.width * scale;
+      const drawHeight = this.image.height * scale;
+      const centerX = (size / 2) * (1 + this.frame.x);
+      const centerY = (size / 2) * (1 + this.frame.y);
+      c.imageSmoothingQuality = "high";
+      c.drawImage(this.image, centerX - drawWidth / 2, centerY - drawHeight / 2, drawWidth, drawHeight);
+    }
+    // 케이스 벽 가까이가 살짝 어두워 보이게 한다.
+    const shade = c.createRadialGradient(size / 2, size / 2, size * 0.36, size / 2, size / 2, size / 2);
+    shade.addColorStop(0, "rgba(60, 45, 30, 0)");
+    shade.addColorStop(0.8, "rgba(60, 45, 30, 0.05)");
+    shade.addColorStop(1, "rgba(60, 45, 30, 0.24)");
+    c.fillStyle = shade;
+    c.fillRect(0, 0, size, size);
+    c.restore();
+  }
+
+  private drawShadow(): void {
+    const { ctx } = this;
+    const pixels = this.radius * this.dpr;
+    ctx.save();
+    ctx.shadowColor = "rgba(45, 38, 30, 0.28)";
+    ctx.shadowBlur = 0.22 * pixels;
+    ctx.shadowOffsetX = 0.035 * pixels;
+    ctx.shadowOffsetY = 0.09 * pixels;
+    ctx.fillStyle = "#dcdfe2";
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.07, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawLoop(): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.arc(0, LOOP_CENTER_Y, 0.066, 0, Math.PI * 2);
+    ctx.lineWidth = 0.042;
+    ctx.strokeStyle = "rgba(206, 210, 214, 0.95)";
+    ctx.stroke();
+    ctx.lineWidth = 0.006;
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.18)";
+    for (const ringRadius of [0.045, 0.087]) {
+      ctx.beginPath();
+      ctx.arc(0, LOOP_CENTER_Y, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  private drawBody(): void {
+    const { ctx } = this;
+    const body = ctx.createLinearGradient(-1, -1, 1, 1);
+    body.addColorStop(0, "#eef0f2");
+    body.addColorStop(1, "#c6cbd0");
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.07, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /** 실을 그림의 잉크 선처럼 그리고, 옅은 그림자와 가는 반사광으로 판 위에 놓인 실처럼 보이게 한다. */
+  private drawThread(thread: Thread): void {
+    const { ctx } = this;
+    const width = thread.thickness;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // 빛은 화면 왼쪽 위에서 오므로 그림자는 오른쪽 아래, 반사광은 왼쪽 위로 비킨다.
+    this.traceThread(thread, { x: 0.2 * width, y: 0.4 * width });
+    ctx.lineWidth = width * 1.15;
+    ctx.strokeStyle = "rgba(40, 30, 20, 0.2)";
+    ctx.stroke();
+
+    this.traceThread(thread, { x: 0, y: 0 });
+    ctx.lineWidth = width;
+    ctx.strokeStyle = THREAD_COLOR;
+    ctx.stroke();
+
+    this.traceThread(thread, { x: -0.17 * width, y: -0.2 * width });
+    ctx.lineWidth = width * 0.25;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.13)";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** 계산 점 사이의 중간점을 이어 각진 곳 없는 곡선 경로를 만든다. 계산 점이 곡선의 조절점이 된다. */
+  private traceThread(thread: Thread, offset: Vec2): void {
+    const { ctx } = this;
+    const { xs, ys, count } = thread;
+    ctx.beginPath();
+    ctx.moveTo(xs[0] + offset.x, ys[0] + offset.y);
+    for (let i = 1; i < count - 1; i++) {
+      const midX = (xs[i] + xs[i + 1]) / 2;
+      const midY = (ys[i] + ys[i + 1]) / 2;
+      ctx.quadraticCurveTo(xs[i] + offset.x, ys[i] + offset.y, midX + offset.x, midY + offset.y);
+    }
+    ctx.lineTo(xs[count - 1] + offset.x, ys[count - 1] + offset.y);
+  }
+
+  private drawGlass(): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.clip();
+    const sheen = ctx.createLinearGradient(-1, -1, 0.6, 0.6);
+    sheen.addColorStop(0, "rgba(255, 255, 255, 0.28)");
+    sheen.addColorStop(0.42, "rgba(255, 255, 255, 0.06)");
+    sheen.addColorStop(0.5, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = sheen;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
+    ctx.lineWidth = 0.024;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.9, Math.PI * 1.12, Math.PI * 1.36);
+    ctx.stroke();
+
+    const rim = ctx.createLinearGradient(-1, -1, 1, 1);
+    rim.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+    rim.addColorStop(0.5, "rgba(205, 209, 214, 0.9)");
+    rim.addColorStop(1, "rgba(150, 156, 163, 0.95)");
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 0.07;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.035, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 0.008;
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.2)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.16)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.07, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  /** 실 양 끝 고정점 위에 끌 수 있는 손잡이를 그린다. 크기는 펜던트 크기와 상관없이 화면 px 로 정한다. */
+  private drawHandles(thread: Thread, activeEnd: ThreadEnd | null): void {
+    const { ctx } = this;
+    const pixel = 1 / this.radius;
+    for (const which of THREAD_ENDS) {
+      const point = thread.endPoint(which);
+      const radius = (which === activeEnd ? HANDLE_ACTIVE_RADIUS_PX : HANDLE_RADIUS_PX) * pixel;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, radius + 5 * pixel, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(47, 43, 38, 0.14)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2.5 * pixel;
+      ctx.strokeStyle = HANDLE_COLOR;
+      ctx.stroke();
+    }
+  }
+}

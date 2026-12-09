@@ -1,0 +1,331 @@
+import "./styles.css";
+import {
+  DEFAULT_SETTINGS,
+  MAX_IMAGE_SCALE,
+  MIN_IMAGE_SCALE,
+  loadSettings,
+  saveSettings,
+  type Vec2,
+} from "./config";
+import { mountEditor } from "./editor";
+import { clearCustomImage, loadBaseImage, loadCustomImage, prepareImage, saveCustomImage } from "./imageStore";
+import { Pendant } from "./pendant";
+import { Renderer } from "./render";
+import { Thread, type ThreadEnd } from "./thread";
+
+/** 물리 계산 간격. 실이 자기 자신을 뚫고 지나가지 않도록 화면 주사율보다 촘촘하게 계산한다. */
+const STEP = 1 / 480;
+/** 탭이 잠시 멈췄다 돌아와도 한꺼번에 계산할 최대 시간 */
+const MAX_FRAME_TIME = 0.05;
+/** 중력 가속도 (m/s²) */
+const GRAVITY = 9.81;
+/** CSS 기준 픽셀 하나의 길이. CSS 규격의 1/96 인치를 m 로 바꾼 값이다. */
+const METERS_PER_CSS_PIXEL = 0.0254 / 96;
+/** 마우스 휠로 그림 크기를 바꾸는 빠르기. 휠 한 칸(deltaY 100)에 약 0.86배나 1.16배가 된다. */
+const WHEEL_ZOOM_RATE = 0.0015;
+const BASE_IMAGE_URL = `${import.meta.env.BASE_URL}base-face.png`;
+
+const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
+const dock = document.querySelector<HTMLElement>("#dock")!;
+const hint = document.querySelector<HTMLElement>("#hint")!;
+const editButton = document.querySelector<HTMLButtonElement>("#edit-open")!;
+const editorPanel = document.querySelector<HTMLElement>("#editor")!;
+
+const settings = loadSettings();
+const renderer = new Renderer(canvas);
+renderer.setImageFrame(settings.image);
+const pendant = new Pendant();
+let thread = createThread();
+
+function createThread(): Thread {
+  const { start, end, length, thickness } = settings.thread;
+  const created = new Thread(start, end, length, thickness);
+  // 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
+  settings.thread.length = created.targetLength;
+  return created;
+}
+
+/**
+ * 길이와 굵기를 실에 반영하고 저장한다.
+ * 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
+ */
+function applyThreadSettings(): void {
+  thread.update(settings.thread.length, settings.thread.thickness);
+  settings.thread.length = thread.targetLength;
+  saveSettings(settings);
+}
+
+/** 고정점, 길이, 굵기를 기본값으로 되돌린다. */
+function resetThread(): void {
+  Object.assign(settings.thread, structuredClone(DEFAULT_SETTINGS.thread));
+  thread = createThread();
+  saveSettings(settings);
+  editor.refresh();
+}
+
+const editor = mountEditor(settings, {
+  baseImageUrl: BASE_IMAGE_URL,
+  lengthRange: () => ({ min: thread.minLength(), max: thread.maxLength() }),
+  onThreadChange: applyThreadSettings,
+  onImageScale: (scale) => {
+    // 펜던트 가운데에 보이던 부분이 그대로 가운데에 남도록 가운데를 기준으로 키운다.
+    transformImage(scale / settings.image.scale, { x: 0, y: 0 }, { x: 0, y: 0 });
+    saveSettings(settings);
+  },
+  onReplaceImage: (file) => void replaceImage(file),
+  onUseBaseImage: () => void useBaseImage(),
+  onResetThread: resetThread,
+  onDone: () => setEditing(false),
+});
+
+/**
+ * 그림을 펜던트 좌표의 pivot 을 중심으로 ratio 배 키운 뒤 shift 만큼 옮긴다.
+ * 크기는 정해진 범위 안에 두고, 그림 가운데가 반폭·반높이보다 멀리 가지 않게 해 그림이 늘 원 가운데를 덮게 한다.
+ * 저장은 손을 뗄 때처럼 움직임이 끝났을 때 부르는 쪽에서 한다.
+ */
+function transformImage(ratio: number, pivot: Vec2, shift: Vec2): void {
+  const frame = settings.image;
+  const scale = Math.min(MAX_IMAGE_SCALE, Math.max(MIN_IMAGE_SCALE, frame.scale * ratio));
+  const applied = scale / frame.scale;
+  const half = renderer.imageHalfSize(scale);
+  const x = pivot.x + (frame.x - pivot.x) * applied + shift.x;
+  const y = pivot.y + (frame.y - pivot.y) * applied + shift.y;
+  settings.image = {
+    x: Math.min(half.x, Math.max(-half.x, x)),
+    y: Math.min(half.y, Math.max(-half.y, y)),
+    scale,
+  };
+  renderer.setImageFrame(settings.image);
+  editor.refresh();
+}
+
+/** 새 그림이나 기본 그림을 띄울 때 그림을 원을 꽉 채우는 처음 자리로 되돌린다. */
+function resetImageFrame(): void {
+  settings.image = { ...DEFAULT_SETTINGS.image };
+  renderer.setImageFrame(settings.image);
+  saveSettings(settings);
+  editor.refresh();
+}
+
+// 그림은 불러오는 데 시간이 걸리므로, 늦게 끝난 이전 요청이 나중에 고른 그림을 덮지 않게 요청마다 번호를 매긴다.
+let imageVersion = 0;
+
+function showImage(version: number, image: ImageBitmap | null): void {
+  if (!image) return;
+  if (version === imageVersion) renderer.setImage(image);
+  else image.close();
+}
+
+/** 저장해 둔 그림이 있으면 그 그림을, 없거나 열 수 없으면 기본 그림을 띄운다. */
+async function showStartImage(): Promise<void> {
+  const version = ++imageVersion;
+  const saved = await loadCustomImage().catch(() => undefined);
+  const custom = saved ? await createImageBitmap(saved).catch(() => null) : null;
+  // 기본 그림도 못 불러오면 빈 카드 위에서 실만 흔든다.
+  showImage(version, custom ?? (await loadBaseImage(BASE_IMAGE_URL).catch(() => null)));
+}
+
+async function replaceImage(file: File): Promise<void> {
+  const version = ++imageVersion;
+  editor.setStatus("");
+  const prepared = await prepareImage(file).catch(() => null);
+  if (version !== imageVersion) {
+    prepared?.bitmap.close();
+    return;
+  }
+  if (!prepared) {
+    editor.setStatus("이 파일은 열 수 없어요. PNG, JPEG, WebP 그림을 골라 주세요.");
+    return;
+  }
+  resetImageFrame();
+  renderer.setImage(prepared.bitmap);
+  await saveCustomImage(prepared.blob).catch(() => {
+    editor.setStatus("그림을 저장하지 못해서 새로고침하면 전에 쓰던 그림으로 돌아가요.");
+  });
+}
+
+async function useBaseImage(): Promise<void> {
+  const version = ++imageVersion;
+  editor.setStatus("");
+  resetImageFrame();
+  void clearCustomImage().catch(() => {
+    editor.setStatus("바꾼 그림을 지우지 못해서 새로고침하면 다시 보여요.");
+  });
+  const base = await loadBaseImage(BASE_IMAGE_URL).catch(() => null);
+  if (!base && version === imageVersion) editor.setStatus("기본 그림을 불러오지 못했어요.");
+  showImage(version, base);
+}
+
+// 흔들기 모드에서는 펜던트를 잡아 흔든다. 편집 모드에서는 실 양 끝 손잡이를 끌거나, 그 밖을 끌어 그림을 옮기고 키운다.
+let editing = false;
+let activePointer: number | null = null;
+let draggedEnd: ThreadEnd | null = null;
+/** 손가락이 손잡이 중심에서 떨어진 거리. 잡는 순간 손잡이가 손가락 밑으로 튀지 않게 한다. */
+let dragOffset: Vec2 = { x: 0, y: 0 };
+/** 편집 모드에서 그림을 잡은 손가락들의 펜던트 좌표. 한 손가락이면 옮기고, 두 손가락이면 벌린 만큼 키운다. */
+const imagePointers = new Map<number, Vec2>();
+
+/**
+ * 편집 패널이 화면 아래를 가로질러 덮으면(휴대폰 화면) 그 높이만큼 펜던트를 위로 올려 손잡이가 가려지지 않게 한다.
+ * 넓은 화면에서는 패널이 옆에 서므로 펜던트 자리를 그대로 둔다.
+ */
+function updateLayout(): void {
+  const panel = editorPanel.getBoundingClientRect();
+  const middle = window.innerWidth / 2;
+  const coversBottom = editing && panel.left < middle && panel.right > middle;
+  renderer.resize(coversBottom ? window.innerHeight - panel.top : 0);
+}
+
+updateLayout();
+window.addEventListener("resize", updateLayout);
+void showStartImage();
+
+function setEditing(next: boolean): void {
+  editing = next;
+  pendant.endGrab();
+  imagePointers.clear();
+  dock.hidden = next;
+  editor.setOpen(next);
+  canvas.classList.toggle("editing", next);
+  updateLayout();
+}
+
+editButton.addEventListener("click", () => setEditing(true));
+
+/** 화면 좌표를 펜던트 안쪽 좌표로 바꾼다. 실 고정점은 이 좌표로 저장된다. */
+function pendantLocal(event: MouseEvent): Vec2 {
+  const world = renderer.toWorld(event.clientX, event.clientY);
+  return { x: world.x - pendant.x, y: world.y - pendant.y };
+}
+
+/** 그림을 잡은 손가락들의 가운데와, 가운데에서 손가락까지의 평균 거리 */
+function pointerSpread(): { center: Vec2; spread: number } {
+  const points = [...imagePointers.values()];
+  const center = {
+    x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+    y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+  };
+  const spread = points.reduce((sum, point) => sum + Math.hypot(point.x - center.x, point.y - center.y), 0) / points.length;
+  return { center, spread };
+}
+
+/** 그림을 잡은 손가락 하나가 움직이면, 손가락들의 가운데가 움직인 만큼 옮기고 손가락 사이가 벌어진 비율만큼 키운다. */
+function moveImagePointer(pointerId: number, position: Vec2): void {
+  const before = pointerSpread();
+  imagePointers.set(pointerId, position);
+  const after = pointerSpread();
+  // 한 손가락이면 벌어진 거리가 0이라 크기는 그대로 두고 옮기기만 한다.
+  const ratio = before.spread > 0 ? after.spread / before.spread : 1;
+  transformImage(ratio, before.center, { x: after.center.x - before.center.x, y: after.center.y - before.center.y });
+}
+
+canvas.addEventListener("pointerdown", (event) => {
+  if (activePointer !== null) return;
+  if (editing) {
+    // 그림을 잡고 있을 때 닿은 두 번째 손가락은 손잡이 근처여도 그림을 함께 잡는다.
+    draggedEnd = imagePointers.size === 0 ? renderer.pickEnd(event.clientX, event.clientY, pendant, thread) : null;
+    if (draggedEnd === null) {
+      imagePointers.set(event.pointerId, pendantLocal(event));
+      canvas.setPointerCapture(event.pointerId);
+      canvas.classList.add("dragging");
+      return;
+    }
+    const local = pendantLocal(event);
+    const end = thread.endPoint(draggedEnd);
+    dragOffset = { x: end.x - local.x, y: end.y - local.y };
+  } else {
+    pendant.startGrab(renderer.toWorld(event.clientX, event.clientY));
+    hint.classList.add("hidden");
+  }
+  activePointer = event.pointerId;
+  canvas.setPointerCapture(event.pointerId);
+  canvas.classList.add("dragging");
+});
+
+canvas.addEventListener("pointermove", (event) => {
+  if (imagePointers.has(event.pointerId)) {
+    moveImagePointer(event.pointerId, pendantLocal(event));
+    return;
+  }
+  if (activePointer === null) {
+    // 마우스가 손잡이 위에 오면 커서로 잡을 수 있다는 걸 알린다.
+    const overHandle = editing && renderer.pickEnd(event.clientX, event.clientY, pendant, thread) !== null;
+    canvas.classList.toggle("over-handle", overHandle);
+    return;
+  }
+  if (event.pointerId !== activePointer) return;
+  if (draggedEnd === null) {
+    pendant.moveGrab(renderer.toWorld(event.clientX, event.clientY));
+    return;
+  }
+  const local = pendantLocal(event);
+  const target = { x: local.x + dragOffset.x, y: local.y + dragOffset.y };
+  settings.thread[draggedEnd] = thread.moveEnd(draggedEnd, target);
+  // 고정점 사이 거리가 바뀌면 놓을 수 있는 실 길이도 바뀐다.
+  editor.refresh();
+});
+
+function release(event: PointerEvent): void {
+  if (imagePointers.delete(event.pointerId)) {
+    if (imagePointers.size === 0) {
+      canvas.classList.remove("dragging");
+      saveSettings(settings);
+    }
+    return;
+  }
+  if (event.pointerId !== activePointer) return;
+  activePointer = null;
+  canvas.classList.remove("dragging");
+  if (draggedEnd === null) {
+    pendant.endGrab();
+  } else {
+    draggedEnd = null;
+    saveSettings(settings);
+  }
+}
+
+canvas.addEventListener("pointerup", release);
+canvas.addEventListener("pointercancel", release);
+canvas.addEventListener("lostpointercapture", release);
+
+// 마우스 휠이나 트랙패드 핀치로 커서 자리를 기준으로 그림 크기를 바꾼다.
+canvas.addEventListener(
+  "wheel",
+  (event) => {
+    if (!editing) return;
+    event.preventDefault();
+    transformImage(Math.exp(-event.deltaY * WHEEL_ZOOM_RATE), pendantLocal(event), { x: 0, y: 0 });
+    saveSettings(settings);
+  },
+  { passive: false },
+);
+
+// 그림 파일을 화면에 끌어다 놓아도 바꾼다. 결과와 오류 안내를 볼 수 있게 편집 모드를 연다.
+window.addEventListener("dragover", (event) => event.preventDefault());
+window.addEventListener("drop", (event) => {
+  event.preventDefault();
+  const file = event.dataTransfer?.files[0];
+  if (!file) return;
+  setEditing(true);
+  void replaceImage(file);
+});
+
+let accumulator = 0;
+let lastTime = performance.now();
+
+function frame(now: number): void {
+  accumulator += Math.min((now - lastTime) / 1000, MAX_FRAME_TIME);
+  lastTime = now;
+  // 화면에 보이는 펜던트를 그 크기 그대로의 실제 물건으로 보고 중력을 펜던트 반지름 단위로 바꾼다.
+  // 펜던트는 손가락이 움직인 만큼 따라가므로, 실이 받는 관성력도 실제 손 움직임과 같은 크기가 된다.
+  const gravity = GRAVITY / (renderer.pendantRadius * METERS_PER_CSS_PIXEL);
+  while (accumulator >= STEP) {
+    pendant.step(STEP);
+    thread.step(STEP, { accel: pendant.acceleration(), gravity });
+    accumulator -= STEP;
+  }
+  renderer.draw(pendant, thread, editing, draggedEnd);
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);

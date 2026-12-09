@@ -1,0 +1,513 @@
+import type { Vec2 } from "./config";
+
+/** 펜던트의 움직임. 길이 단위는 펜던트 반지름이다. */
+export type FrameMotion = {
+  /** 펜던트 중심의 가속도 */
+  accel: Vec2;
+  /** 중력 가속도. 펜던트를 눕혀 흔든다고 보므로 중력 전체가 실을 바닥판에 누른다. */
+  gravity: number;
+};
+
+/**
+ * 실과 바닥판 사이의 정지 마찰 계수. 폴리에틸렌과 강철 사이의 값(약 0.2)이다.
+ * 실은 무게에 이 계수를 곱한 힘보다 센 관성력을 받아야 움직이기 시작한다.
+ */
+const STATIC_FRICTION = 0.2;
+/** 미끄러지는 실의 운동 마찰 계수. 마른 마찰에서 운동 마찰 계수는 보통 정지 마찰 계수보다 작아서 그보다 조금 낮게 둔다. */
+const KINETIC_FRICTION = 0.15;
+/**
+ * 계산 한 번에 제약을 맞추는 반복 횟수. 계산을 잘게 나눠도 나눈 계산마다 이만큼 반복한다.
+ * 나눈 횟수만큼 줄이면 세게 흔들어 실이 테두리에 눌릴 때 겹침이 덜 풀려 실이 제 몸을 가로지른 채 남는다.
+ */
+const CONSTRAINT_ITERATIONS = 12;
+/** 케이스 안쪽 벽과 실 사이에 남기는 거리 */
+const RIM_INSET = 0.01;
+/** 이보다 느린 점은 멈춘 것으로 보고 정지 마찰을 적용한다 (반지름/s) */
+const REST_SPEED = 0.03;
+/** 계산 한 번에 점이 갈 수 있는 거리 (실 굵기의 절반 배수). 실이 자기 자신을 뚫고 지나가지 않게 막는다. */
+const MAX_TRAVEL_PER_STEP = 0.8;
+/** 빠르게 흔들 때 계산 한 번을 나눌 수 있는 최대 횟수 */
+const MAX_SUBSTEPS = 4;
+/** 길이나 굵기를 바꾼 뒤 간격을 맞추는 반복 횟수 */
+const SETTLE_ITERATIONS = 80;
+/** 마디 길이 방정식의 대각선에 더하는 작은 값. 실이 거의 팽팽해져 방정식이 풀리지 않는 경우를 막는다. */
+const SPACING_REGULARIZATION = 1e-6;
+/** 실 길이는 두 고정점 직선거리의 이 배수보다 짧아지지 않는다. 팽팽하게 당겨진 실은 계산이 불안정하다. */
+const MIN_SLACK = 1.05;
+/** 두 고정점 사이에 남기는 최소 거리. 두 점이 겹치면 얼굴 바깥쪽 방향을 정할 수 없다. */
+const MIN_END_GAP = 0.1;
+
+/** 실의 위쪽 고정점(start)과 아래쪽 고정점(end) */
+export type ThreadEnd = "start" | "end";
+
+/**
+ * 처음 놓을 얼굴 옆선 모양. u 는 위 고정점에서 아래 고정점 쪽으로 0~1, v 는 바깥쪽으로 나온 정도다.
+ * 이마, 코, 입술, 턱 순서이고 실제 크기는 실 길이에 맞춰 v 를 늘리거나 줄여 정한다. v 는 원 밖으로 나가지 않는 데까지만 늘린다.
+ */
+const PROFILE_TEMPLATE: Array<[u: number, v: number]> = [
+  [0, 0],
+  [0.1, 0.05],
+  [0.24, 0.1],
+  [0.4, 0.3],
+  [0.44, 0.14],
+  [0.5, 0.15],
+  [0.55, 0.09],
+  [0.6, 0.14],
+  [0.68, 0.08],
+  [0.8, 0.13],
+  [0.92, 0.05],
+  [1, 0],
+];
+
+/**
+ * 양 끝이 고정된 실. 실을 굵기만큼 간격을 둔 점들로 나눠 위치 기반 Verlet 적분으로 계산한다.
+ * 점 간격을 굵기와 같게 두면 실의 다른 부분이 점 사이로 빠져나가지 못한다.
+ * 좌표는 펜던트 좌표계이므로 펜던트가 움직여도 고정점은 그림의 같은 자리에 있다.
+ */
+export class Thread {
+  xs = new Float64Array(0);
+  ys = new Float64Array(0);
+  private prevXs = new Float64Array(0);
+  private prevYs = new Float64Array(0);
+  // 마디 길이를 한꺼번에 맞출 때 쓰는 마디별 작업 공간
+  private linkNx = new Float64Array(0);
+  private linkNy = new Float64Array(0);
+  private linkDiagonal = new Float64Array(0);
+  private linkCoupling = new Float64Array(0);
+  private linkUpper = new Float64Array(0);
+  private linkRhs = new Float64Array(0);
+  // 실끼리 겹침 검사용 격자. 칸마다 그 칸에 든 점을 연결 리스트로 둔다. 빈 칸은 -1 이다.
+  private gridHead = new Int32Array(0);
+  private gridNext = new Int32Array(0);
+  /** 점마다 이번 검사에서 들어간 칸. 검사가 끝나면 이 칸들만 비운다. */
+  private gridCell = new Int32Array(0);
+  private gridSize = 0;
+  private segment = 0;
+  /** 지난 계산에서 가장 빨랐던 점의 속력. 다음 계산을 몇 번으로 나눌지 정한다. */
+  private fastestSpeed = 0;
+  /** 지난 계산의 시간 간격. prevXs 와의 차이를 속도로 바꿀 때 쓴다. 처음에는 두 위치가 같아 어떤 양수여도 된다. */
+  private lastDt = 1;
+  private readonly start: Vec2;
+  private readonly end: Vec2;
+  /** 두 고정점을 잇는 선에서 얼굴 바깥쪽을 가리키는 단위 벡터. 처음 옆선 모양을 이쪽으로 내민다. */
+  private outward: Vec2;
+  private length: number;
+  /** 실 굵기. 점 간격, 실끼리 떨어질 거리, 꺾일 수 있는 정도가 모두 굵기에서 나온다. */
+  thickness: number;
+
+  constructor(start: Vec2, end: Vec2, length: number, thickness: number) {
+    this.start = { ...start };
+    this.end = { ...end };
+    this.outward = outwardNormal(start, end);
+    this.thickness = thickness;
+    this.length = this.fitLength(length);
+    this.reset();
+  }
+
+  get count(): number {
+    return this.xs.length;
+  }
+
+  get targetLength(): number {
+    return this.length;
+  }
+
+  /** 실을 처음 얼굴 옆선 모양으로 되돌린다. */
+  reset(): void {
+    this.layOut(profilePoints(this.start, this.end, this.outward, this.length, this.rimLimit()));
+  }
+
+  endPoint(which: ThreadEnd): Vec2 {
+    return { ...this[which] };
+  }
+
+  /**
+   * 한쪽 고정점을 target 쪽으로 옮기고, 실제로 옮긴 자리를 돌려준다.
+   * 고정점은 케이스 안에 두고, 다른 고정점과의 거리가 실 길이를 넘거나 너무 가까워지지 않게 막는다.
+   * 실 길이는 그대로 두므로, 이 길이의 옆선 모양이 원 안에 들어가지 않는 자리로는 옮기지 않는다.
+   * 옮긴 뒤에는 실을 새 고정점 사이의 처음 옆선 모양으로 다시 놓아, 어디로 옮겨도 모양을 알아보기 쉽게 한다.
+   */
+  moveEnd(which: ThreadEnd, target: Vec2): Vec2 {
+    const moved = this[which];
+    const other = which === "start" ? this.end : this.start;
+    const rimScale = Math.min(1, this.rimLimit() / Math.hypot(target.x, target.y));
+    const insideX = target.x * rimScale;
+    const insideY = target.y * rimScale;
+    const gap = Math.hypot(insideX - other.x, insideY - other.y);
+    if (gap < MIN_END_GAP) return { ...moved };
+
+    // 다른 고정점 쪽으로 당겨 거리를 줄이므로 원 안에 있던 점은 계속 원 안에 있다.
+    const spanScale = Math.min(1, this.length / MIN_SLACK / gap);
+    const candidate = { x: other.x + (insideX - other.x) * spanScale, y: other.y + (insideY - other.y) * spanScale };
+    const start = which === "start" ? candidate : other;
+    const end = which === "end" ? candidate : other;
+    const outward = outwardNormal(start, end);
+    if (longestProfile(start, end, outward, this.rimLimit()) < this.length) return { ...moved };
+
+    moved.x = candidate.x;
+    moved.y = candidate.y;
+    this.outward = outward;
+    this.reset();
+    return { ...moved };
+  }
+
+  /**
+   * 길이가 바뀌면 처음 옆선 모양을 새 길이로 다시 놓는다. 지금 모양을 그대로 늘리면 실이 구불구불하게 접힌다.
+   * 굵기만 바뀌면 지금 모양을 따라 점을 다시 놓는다.
+   */
+  update(length: number, thickness: number): void {
+    const thicknessChanged = thickness !== this.thickness;
+    // 굵을수록 실 중심선이 갈 수 있는 원이 작아지므로 굵기를 먼저 바꾼 뒤 길이를 맞춘다.
+    this.thickness = thickness;
+    const nextLength = this.fitLength(length);
+    const lengthChanged = nextLength !== this.length;
+    this.length = nextLength;
+    if (lengthChanged) this.reset();
+    else if (thicknessChanged) this.layOut(this.currentPoints());
+  }
+
+  minLength(): number {
+    return Math.hypot(this.end.x - this.start.x, this.end.y - this.start.y) * MIN_SLACK;
+  }
+
+  /** 실이 두 고정점 사이에 얼굴 옆선 모양으로 원 안에 놓일 수 있는 가장 긴 길이 */
+  maxLength(): number {
+    return longestProfile(this.start, this.end, this.outward, this.rimLimit());
+  }
+
+  /**
+   * 길이를 지금 고정점에 맞는 범위로 맞춘다. 고정점이 테두리에 붙어 있어 두 범위가 어긋나면 원 안에 놓이는 쪽을 따른다.
+   * 원 밖으로 나가는 모양을 테두리로 밀어 넣으면 실이 제 몸을 가로지른 채 시작해 다시 풀리지 않는다.
+   */
+  private fitLength(length: number): number {
+    return Math.min(Math.max(length, this.minLength()), this.maxLength());
+  }
+
+  step(dt: number, motion: FrameMotion): void {
+    // 점이 한 번에 갈 수 있는 거리보다 빠르게 움직이면 계산을 잘게 나눈다. 세게 흔들어도 실이 굼뜨지 않게 하려는 것이다.
+    const maxTravel = (MAX_TRAVEL_PER_STEP * this.thickness) / 2;
+    const substeps = Math.min(MAX_SUBSTEPS, Math.max(1, Math.ceil((this.fastestSpeed * dt) / maxTravel)));
+    this.fastestSpeed = 0;
+    for (let i = 0; i < substeps; i++) {
+      this.integrate(dt / substeps, motion);
+    }
+  }
+
+  private integrate(dt: number, motion: FrameMotion): void {
+    const { xs, ys, prevXs, prevYs } = this;
+    const maxSpeed = (MAX_TRAVEL_PER_STEP * this.thickness) / 2 / dt;
+    // 펜던트와 함께 움직이는 좌표계에서 본 관성력. 펜던트가 a 로 가속하면 실에는 -a 가 걸린다.
+    const ax = -motion.accel.x;
+    const ay = -motion.accel.y;
+    // 마찰력은 실을 판에 누르는 무게(질량 × 중력)에 마찰 계수를 곱한 값이다. 질량은 양쪽에서 약분된다.
+    const pushedOffRest = Math.hypot(ax, ay) >= STATIC_FRICTION * motion.gravity;
+    const frictionDrop = KINETIC_FRICTION * motion.gravity * dt;
+
+    for (let i = 1; i < this.count - 1; i++) {
+      const x = xs[i];
+      const y = ys[i];
+      let vx = (x - prevXs[i]) / this.lastDt;
+      let vy = (y - prevYs[i]) / this.lastDt;
+
+      const resting = Math.hypot(vx, vy) < REST_SPEED;
+      if (resting && !pushedOffRest) {
+        vx = 0;
+        vy = 0;
+      } else {
+        vx += ax * dt;
+        vy += ay * dt;
+        const speed = Math.hypot(vx, vy);
+        this.fastestSpeed = Math.max(this.fastestSpeed, speed);
+        const scale = speed <= frictionDrop ? 0 : Math.min(1 - frictionDrop / speed, maxSpeed / speed);
+        vx *= scale;
+        vy *= scale;
+      }
+
+      prevXs[i] = x;
+      prevYs[i] = y;
+      xs[i] = x + vx * dt;
+      ys[i] = y + vy * dt;
+    }
+
+    this.lastDt = dt;
+    this.solveConstraints(CONSTRAINT_ITERATIONS);
+  }
+
+  private solveConstraints(iterations: number): void {
+    // 실은 제 굵기보다 작은 반지름으로는 굽지 않는다고 본다. 반지름 r 인 원 위에 길이 s 인 마디 두 개를 이어 놓으면
+    // 한 칸 건너 점 사이 거리가 s·√(4 − (s/r)²) 이므로, 이보다 가까워지지 않게 하면 그보다 급하게 꺾이지 않는다.
+    // 마디 길이가 굵기와 같으면 한 마디에서 60°까지 꺾인다.
+    const bendRatio = this.segment / this.thickness;
+    const minChord = this.segment * Math.sqrt(4 - bendRatio * bendRatio);
+    for (let iteration = 0; iteration < iterations; iteration++) {
+      this.solveSpacing();
+      this.solveBend(minChord);
+      this.solveSelfCollision();
+      this.solveRim();
+    }
+    // 마지막에 길이를 한 번 더 맞춰 실이 늘어난 채로 그려지지 않게 한다.
+    this.solveSpacing();
+    this.pinEnds();
+  }
+
+  /**
+   * 모든 마디 길이를 한꺼번에 구간 길이로 맞춘다.
+   * 마디를 하나씩 맞추면 세게 흔들 때 실이 늘어나므로, 마디 길이 제약을 선형화한 삼중대각 방정식을
+   * Thomas 알고리즘으로 풀어 한 번에 고친다 (O(n)).
+   * 마디 k 는 점 k 와 k+1 을 잇고, 점 j 는 λ(j-1)·n(j-1) - λ(j)·n(j) 만큼 움직인다.
+   */
+  private solveSpacing(): void {
+    const { xs, ys, linkNx, linkNy, linkDiagonal, linkCoupling, linkUpper, linkRhs } = this;
+    const links = this.count - 1;
+
+    for (let k = 0; k < links; k++) {
+      const dx = xs[k + 1] - xs[k];
+      const dy = ys[k + 1] - ys[k];
+      const length = Math.hypot(dx, dy) || 1e-9;
+      linkNx[k] = dx / length;
+      linkNy[k] = dy / length;
+      linkRhs[k] = this.segment - length;
+      linkDiagonal[k] = this.inverseMass(k) + this.inverseMass(k + 1) + SPACING_REGULARIZATION;
+    }
+    for (let k = 0; k < links - 1; k++) {
+      linkCoupling[k] = -this.inverseMass(k + 1) * (linkNx[k] * linkNx[k + 1] + linkNy[k] * linkNy[k + 1]);
+    }
+
+    // 앞에서부터 소거한 뒤 뒤에서부터 λ 를 구한다. linkRhs 에 λ 가 남는다.
+    for (let k = 0; k < links; k++) {
+      const lower = k > 0 ? linkCoupling[k - 1] : 0;
+      const pivot = linkDiagonal[k] - (k > 0 ? lower * linkUpper[k - 1] : 0);
+      linkUpper[k] = k < links - 1 ? linkCoupling[k] / pivot : 0;
+      linkRhs[k] = (linkRhs[k] - (k > 0 ? lower * linkRhs[k - 1] : 0)) / pivot;
+    }
+    for (let k = links - 2; k >= 0; k--) {
+      linkRhs[k] -= linkUpper[k] * linkRhs[k + 1];
+    }
+
+    for (let j = 1; j < this.count - 1; j++) {
+      xs[j] += linkRhs[j - 1] * linkNx[j - 1] - linkRhs[j] * linkNx[j];
+      ys[j] += linkRhs[j - 1] * linkNy[j - 1] - linkRhs[j] * linkNy[j];
+    }
+  }
+
+  /** 한 칸 건너 점 사이가 너무 가까우면 벌려서 한 마디에서 지나치게 꺾이지 않게 한다. */
+  private solveBend(minChord: number): void {
+    for (let i = 1; i < this.count - 1; i++) {
+      this.pushApart(i - 1, i + 1, minChord);
+    }
+  }
+
+  /**
+   * 실이 자기 자신을 뚫고 지나가지 않게 멀리 떨어진 점끼리 겹침을 푼다.
+   * 모든 쌍을 보면 점 수의 제곱만큼 걸리므로, 굵기 크기의 격자 칸에 점을 나눠 담고 이웃 칸끼리만 비교한다.
+   */
+  private solveSelfCollision(): void {
+    const { gridHead, gridNext, gridCell, gridSize } = this;
+    const minDistance = this.thickness;
+    for (let i = 0; i < this.count; i++) {
+      const cell = this.cellCoord(this.ys[i]) * gridSize + this.cellCoord(this.xs[i]);
+      gridCell[i] = cell;
+      gridNext[i] = gridHead[cell];
+      gridHead[cell] = i;
+    }
+    for (let i = 0; i < this.count; i++) {
+      const cellX = this.cellCoord(this.xs[i]);
+      const cellY = this.cellCoord(this.ys[i]);
+      for (let y = Math.max(0, cellY - 1); y <= Math.min(gridSize - 1, cellY + 1); y++) {
+        for (let x = Math.max(0, cellX - 1); x <= Math.min(gridSize - 1, cellX + 1); x++) {
+          for (let j = gridHead[y * gridSize + x]; j !== -1; j = gridNext[j]) {
+            if (j > i + 2) this.pushApart(i, j, minDistance);
+          }
+        }
+      }
+    }
+    // 실이 가늘수록 칸이 많아지므로 격자 전체 대신 이번에 쓴 칸만 비운다.
+    for (let i = 0; i < this.count; i++) {
+      gridHead[gridCell[i]] = -1;
+    }
+  }
+
+  private cellCoord(value: number): number {
+    const cell = Math.floor(((value + 1) / 2) * this.gridSize);
+    return Math.min(this.gridSize - 1, Math.max(0, cell));
+  }
+
+  /** 실을 케이스 안쪽 원 안에 둔다. */
+  private solveRim(): void {
+    const limit = this.rimLimit();
+    for (let i = 1; i < this.count - 1; i++) {
+      const distance = Math.hypot(this.xs[i], this.ys[i]);
+      if (distance > limit) {
+        this.xs[i] *= limit / distance;
+        this.ys[i] *= limit / distance;
+      }
+    }
+  }
+
+  /** 실 중심선이 갈 수 있는 원의 반지름 */
+  private rimLimit(): number {
+    return 1 - RIM_INSET - this.thickness / 2;
+  }
+
+  /** 두 점이 minDistance 보다 가까우면 벌린다. 양 끝 점은 고정점이라 움직이지 않는다. */
+  private pushApart(a: number, b: number, minDistance: number): void {
+    const dx = this.xs[b] - this.xs[a];
+    const dy = this.ys[b] - this.ys[a];
+    if (Math.abs(dx) >= minDistance || Math.abs(dy) >= minDistance) return;
+    const distance = Math.hypot(dx, dy);
+    if (distance >= minDistance || distance < 1e-9) return;
+    const weightA = this.inverseMass(a);
+    const weightB = this.inverseMass(b);
+    if (weightA + weightB === 0) return;
+    const correction = (distance - minDistance) / (distance * (weightA + weightB));
+    this.xs[a] += weightA * correction * dx;
+    this.ys[a] += weightA * correction * dy;
+    this.xs[b] -= weightB * correction * dx;
+    this.ys[b] -= weightB * correction * dy;
+  }
+
+  /** 양 끝 점은 고정점이라 움직이지 않는다 (0). 나머지는 모두 같은 질량이다 (1). */
+  private inverseMass(index: number): number {
+    return index === 0 || index === this.count - 1 ? 0 : 1;
+  }
+
+  private pinEnds(): void {
+    const last = this.count - 1;
+    this.xs[0] = this.prevXs[0] = this.start.x;
+    this.ys[0] = this.prevYs[0] = this.start.y;
+    this.xs[last] = this.prevXs[last] = this.end.x;
+    this.ys[last] = this.prevYs[last] = this.end.y;
+  }
+
+  private currentPoints(): Vec2[] {
+    return Array.from(this.xs, (x, i) => ({ x, y: this.ys[i] }));
+  }
+
+  /** 주어진 선을 따라 점을 같은 간격으로 놓고, 간격과 충돌을 맞춘 뒤 멈춘 상태로 둔다. */
+  private layOut(points: Vec2[]): void {
+    const count = Math.max(3, Math.round(this.length / this.thickness) + 1);
+    this.segment = this.length / (count - 1);
+    const placed = resample(points, count);
+    this.xs = Float64Array.from(placed, (point) => point.x);
+    this.ys = Float64Array.from(placed, (point) => point.y);
+    this.prevXs = new Float64Array(count);
+    this.prevYs = new Float64Array(count);
+    this.linkNx = new Float64Array(count - 1);
+    this.linkNy = new Float64Array(count - 1);
+    this.linkDiagonal = new Float64Array(count - 1);
+    this.linkCoupling = new Float64Array(count - 1);
+    this.linkUpper = new Float64Array(count - 1);
+    this.linkRhs = new Float64Array(count - 1);
+    // 격자 한 칸은 겹침 거리(굵기)보다 커야 이웃 칸만 봐도 빠짐이 없다.
+    this.gridSize = Math.max(1, Math.floor(2 / this.thickness));
+    this.gridHead = new Int32Array(this.gridSize * this.gridSize).fill(-1);
+    this.gridNext = new Int32Array(count);
+    this.gridCell = new Int32Array(count);
+    this.pinEnds();
+    this.solveConstraints(SETTLE_ITERATIONS);
+    this.prevXs.set(this.xs);
+    this.prevYs.set(this.ys);
+  }
+}
+
+/** 두 고정점을 잇는 선의 두 수직 방향 중 원 중심에서 먼 쪽. 얼굴 바깥쪽이다. */
+function outwardNormal(start: Vec2, end: Vec2): Vec2 {
+  const span = Math.hypot(end.x - start.x, end.y - start.y);
+  const normal = { x: -(end.y - start.y) / span, y: (end.x - start.x) / span };
+  const pointsAway = normal.x * (start.x + end.x) + normal.y * (start.y + end.y) >= 0;
+  return pointsAway ? normal : { x: -normal.x, y: -normal.y };
+}
+
+/** 두 고정점 사이의 옆선 모양. 템플릿의 v 에 bulge 를 곱한 만큼 얼굴 바깥쪽으로 내민다. */
+function profileLine(start: Vec2, end: Vec2, outward: Vec2, bulge: number): Vec2[] {
+  const span = Math.hypot(end.x - start.x, end.y - start.y);
+  return smooth(
+    PROFILE_TEMPLATE.map(([u, v]) => ({
+      x: start.x + (end.x - start.x) * u + outward.x * v * bulge * span,
+      y: start.y + (end.y - start.y) * u + outward.y * v * bulge * span,
+    })),
+  );
+}
+
+/**
+ * 옆선 모양이 반지름 rim 인 원 안에 들어가는 가장 큰 bulge.
+ * 모서리를 깎은 선은 템플릿 점들 사이에 놓이므로 템플릿 점이 모두 원 안에 있으면 선 전체가 원 안에 있다.
+ */
+function largestBulge(start: Vec2, end: Vec2, outward: Vec2, rim: number): number {
+  const span = Math.hypot(end.x - start.x, end.y - start.y);
+  let largest = Infinity;
+  for (const [u, v] of PROFILE_TEMPLATE) {
+    if (v === 0) continue;
+    // 고정점을 잇는 선 위의 점 c 에서 바깥쪽으로 reach 만큼 가면 원에 닿는다. |c + reach·outward| = rim 을 푼 값이다.
+    const cx = start.x + (end.x - start.x) * u;
+    const cy = start.y + (end.y - start.y) * u;
+    const along = cx * outward.x + cy * outward.y;
+    const reach = -along + Math.sqrt(Math.max(0, along * along + rim * rim - cx * cx - cy * cy));
+    largest = Math.min(largest, Math.max(0, reach) / (v * span));
+  }
+  return largest;
+}
+
+/** 두 고정점 사이에 원 안으로 놓을 수 있는 가장 긴 옆선의 길이 */
+function longestProfile(start: Vec2, end: Vec2, outward: Vec2, rim: number): number {
+  return polylineLength(profileLine(start, end, outward, largestBulge(start, end, outward, rim)));
+}
+
+/** 길이가 length 인 옆선 모양. 길이를 longestProfile 이하로 맞춘 뒤 부른다. 내미는 정도가 클수록 선이 길어지므로 이분법으로 찾는다. */
+function profilePoints(start: Vec2, end: Vec2, outward: Vec2, length: number, rim: number): Vec2[] {
+  let low = 0;
+  let high = largestBulge(start, end, outward, rim);
+  for (let i = 0; i < 40; i++) {
+    const middle = (low + high) / 2;
+    if (polylineLength(profileLine(start, end, outward, middle)) < length) low = middle;
+    else high = middle;
+  }
+  return profileLine(start, end, outward, (low + high) / 2);
+}
+
+/** 모서리를 두 번 깎아 템플릿의 꺾인 선을 부드럽게 만든다 (Chaikin). 양 끝점은 그대로 둔다. */
+function smooth(points: Vec2[]): Vec2[] {
+  let current = points;
+  for (let pass = 0; pass < 2; pass++) {
+    const next: Vec2[] = [current[0]];
+    for (let i = 0; i < current.length - 1; i++) {
+      const a = current[i];
+      const b = current[i + 1];
+      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+    }
+    next.push(current[current.length - 1]);
+    current = next;
+  }
+  return current;
+}
+
+function polylineLength(points: Vec2[]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  }
+  return total;
+}
+
+/** 선을 따라 길이 비율이 같은 count 개의 점을 고른다. */
+function resample(points: Vec2[], count: number): Vec2[] {
+  const cumulative = [0];
+  for (let i = 1; i < points.length; i++) {
+    cumulative.push(cumulative[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  }
+  const total = cumulative[cumulative.length - 1];
+  const result: Vec2[] = [];
+  let segment = 1;
+  for (let k = 0; k < count; k++) {
+    const distance = (total * k) / (count - 1);
+    while (segment < points.length - 1 && cumulative[segment] < distance) segment++;
+    const from = points[segment - 1];
+    const to = points[segment];
+    const piece = cumulative[segment] - cumulative[segment - 1];
+    const t = piece > 0 ? (distance - cumulative[segment - 1]) / piece : 0;
+    result.push({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+  }
+  return result;
+}
+

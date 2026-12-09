@@ -1,0 +1,172 @@
+:root {
+  color-scheme: light;
+  font-family: "Instrument Sans", system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
+  color: #2f2b26;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: radial-gradient(circle at 50% 40%, #faf9f6 0%, #e6e2da 100%);
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#stage.editing {
+  cursor: move;
+}
+
+#stage.editing.over-handle {
+  cursor: grab;
+}
+
+#stage.dragging,
+#stage.editing.dragging {
+  cursor: grabbing;
+}
+
+.dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.dock[hidden] {
+  display: none;
+}
+
+.hint {
+  margin: 0;
+  font-size: 15px;
+  color: #776f64;
+  transition: opacity 0.6s ease;
+}
+
+.hint.hidden {
+  opacity: 0;
+}
+
+.edit-open {
+  min-width: 96px;
+  padding: 11px 24px;
+  border: none;
+  border-radius: 999px;
+  background: #2f2b26;
+  box-shadow: 0 4px 14px rgba(47, 43, 38, 0.22);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.editor {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 12px;
+  width: min(440px, 100vw);
+  padding: 16px 18px max(16px, env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.1);
+  font-size: 14px;
+}
+
+.editor[hidden] {
+  display: none;
+}
+
+.editor-tip {
+  margin: 0;
+  color: #776f64;
+}
+
+.editor .slider {
+  display: grid;
+  gap: 4px;
+}
+
+.editor input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: #2f2b26;
+}
+
+.editor-row {
+  display: flex;
+  gap: 8px;
+}
+
+.editor-row > * {
+  flex: 1;
+}
+
+.editor button,
+.editor .button {
+  padding: 10px 6px;
+  border: 1px solid #d6d0c6;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.editor .primary {
+  border-color: #2f2b26;
+  background: #2f2b26;
+  color: #fff;
+}
+
+.editor-status {
+  margin: 0;
+  color: #a1462b;
+}
+
+.editor-status:empty {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .editor {
+    left: 24px;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    width: 320px;
+    padding-bottom: 16px;
+    border-radius: 18px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  }
+}
