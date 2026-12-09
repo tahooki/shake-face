@@ -34,6 +34,11 @@ const SETTLE_ITERATIONS = 80;
 const SPACING_REGULARIZATION = 1e-6;
 /** 실 길이는 두 고정점 직선거리의 이 배수보다 짧아지지 않는다. 팽팽하게 당겨진 실은 계산이 불안정하다. */
 const MIN_SLACK = 1.05;
+/**
+ * 실 길이의 상한 (반지름 단위). 입이 안쪽으로 말려 드는 옆선은 원 반대편까지 뻗을 수 있어 기본 고정점에서도 3.9까지 길어진다.
+ * 세게 흔드는 시험 40번에서 길이 3은 1~2번 실이 제 몸을 가로질렀고 2.5까지는 그런 일이 없었다.
+ */
+const MAX_LENGTH = 2.5;
 /** 두 고정점 사이에 남기는 최소 거리. 두 점이 겹치면 얼굴 바깥쪽 방향을 정할 수 없다. */
 export const MIN_END_GAP = 0.1;
 
@@ -41,21 +46,40 @@ export const MIN_END_GAP = 0.1;
 export type ThreadEnd = "start" | "end";
 
 /**
- * 처음 놓을 얼굴 옆선 모양. u 는 위 고정점에서 아래 고정점 쪽으로 0~1, v 는 바깥쪽으로 나온 정도다.
- * 이마, 코, 입술, 턱 순서이고 실제 크기는 실 길이에 맞춰 v 를 늘리거나 줄여 정한다. v 는 원 밖으로 나가지 않는 데까지만 늘린다.
+ * 처음 놓을 얼굴 옆선 모양. u 는 두 고정점을 잇는 선 위의 위치로 위 고정점이 0, 아래 고정점이 1이다. v 는 두 고정점을 잇는 선에서 바깥쪽으로 나온 정도이고 음수면 안쪽이다.
+ * 기본 그림에서 비워 둔 왼쪽 인물의 이마, 코, 윗입술, 벌린 입 선을 기본 고정점 기준으로 옮겼다. 코는 바깥쪽으로 나오고 입은 안쪽으로 말려 들어간다.
+ * 실제 크기는 실 길이에 맞춰 v 를 늘리거나 줄여 정한다. v 는 원 밖으로 나가지 않는 데까지만 늘린다.
  */
 const PROFILE_TEMPLATE: Array<[u: number, v: number]> = [
   [0, 0],
-  [0.1, 0.05],
-  [0.24, 0.1],
-  [0.4, 0.3],
-  [0.44, 0.14],
-  [0.5, 0.15],
-  [0.55, 0.09],
-  [0.6, 0.14],
-  [0.68, 0.08],
-  [0.8, 0.13],
-  [0.92, 0.05],
+  [0.048, 0.026],
+  [0.061, 0.031],
+  [0.111, 0.051],
+  [0.18, 0.068],
+  [0.231, 0.075],
+  [0.316, 0.079],
+  [0.337, 0.107],
+  [0.37, 0.148],
+  [0.422, 0.2],
+  [0.453, 0.222],
+  [0.5, 0.245],
+  [0.575, 0.25],
+  [0.607, 0.238],
+  [0.652, 0.195],
+  [0.683, 0.11],
+  [0.689, 0.032],
+  [0.689, -0.031],
+  [0.691, -0.105],
+  [0.699, -0.156],
+  [0.716, -0.205],
+  [0.748, -0.251],
+  [0.785, -0.278],
+  [0.839, -0.293],
+  [0.934, -0.273],
+  [0.987, -0.223],
+  [1.01, -0.171],
+  [1.015, -0.096],
+  [1.006, -0.041],
   [1, 0],
 ];
 
@@ -172,7 +196,7 @@ export class Thread {
 
   /** 실이 두 고정점 사이에 얼굴 옆선 모양으로 원 안에 놓일 수 있는 가장 긴 길이 */
   maxLength(): number {
-    return longestProfile(this.start, this.end, this.outward, this.rimLimit());
+    return Math.min(MAX_LENGTH, longestProfile(this.start, this.end, this.outward, this.rimLimit()));
   }
 
   /**
@@ -438,12 +462,13 @@ function largestBulge(start: Vec2, end: Vec2, outward: Vec2, rim: number): numbe
   let largest = Infinity;
   for (const [u, v] of PROFILE_TEMPLATE) {
     if (v === 0) continue;
-    // 고정점을 잇는 선 위의 점 c 에서 바깥쪽으로 reach 만큼 가면 원에 닿는다. |c + reach·outward| = rim 을 푼 값이다.
+    // 고정점을 잇는 선 위의 점 c 에서 v 쪽(바깥이나 안)으로 reach 만큼 가면 원에 닿는다. |c + reach·방향| = rim 을 푼 값이다.
+    const side = Math.sign(v);
     const cx = start.x + (end.x - start.x) * u;
     const cy = start.y + (end.y - start.y) * u;
-    const along = cx * outward.x + cy * outward.y;
+    const along = side * (cx * outward.x + cy * outward.y);
     const reach = -along + Math.sqrt(Math.max(0, along * along + rim * rim - cx * cx - cy * cy));
-    largest = Math.min(largest, Math.max(0, reach) / (v * span));
+    largest = Math.min(largest, Math.max(0, reach) / (Math.abs(v) * span));
   }
   return largest;
 }
