@@ -4,13 +4,17 @@ import { MIN_END_GAP } from "./thread";
 
 /** 공유 링크 # 뒤의 시작. 데이터 형식을 바꾸면 번호를 올린다. */
 const LINK_PREFIX = "#v1.";
-/** 링크에 담는 그림의 한 변(px). 받는 쪽 휴대폰 화면에서 그림이 흐려 보이지 않을 만큼으로 잡았다. */
-const SHARE_IMAGE_SIZE = 512;
 /**
- * 링크에 담는 그림 파일의 최대 크기(바이트). 링크가 Chrome 주소창이 다 보여 주는 32,768자 안에 들도록 잡았다.
+ * 링크에 담는 그림의 한 변(px). 휴대폰과 데스크톱 화면 모두 펜던트 원이 약 1000 기기 픽셀로 그려져서,
+ * 받는 쪽에서 원본처럼 또렷하게 보이는 크기로 잡았다.
+ */
+const SHARE_IMAGE_SIZE = 1024;
+/**
+ * 링크에 담는 그림 파일의 최대 크기(바이트). 이 크기면 tahooki.com 링크가 약 93만 자다.
+ * Chrome·Safari는 약 210만 자, Firefox는 1,048,576자까지 링크를 열어서, 세 브라우저 모두 열 수 있게 잡았다.
  * 가장 낮은 품질로 줄여도 넘으면 링크를 만들지 않는다.
  */
-export const MAX_SHARE_IMAGE_BYTES = 24_000;
+export const MAX_SHARE_IMAGE_BYTES = 700_000;
 /** 받은 그림이 이보다 크면 이 화면에서 만든 링크가 아니므로 열지 않는다. */
 const MAX_SHARED_IMAGE_SIDE = 1024;
 
@@ -54,11 +58,14 @@ type LinkShareOptions = {
 
 /** 링크용 그림을 줄이는 워커. 처음 줄일 때 만들어 AVIF 압축 프로그램(약 3.5MB)을 그때 받는다. */
 let encoder: Worker | null = null;
-let nextEncodeId = 0;
+/** 줄이는 중인 요청을 그만두게 한다. 줄이는 중이 아니면 null 이다. */
+let cancelEncoding: (() => void) | null = null;
 
 /**
  * drawImage 로 원 안에 보이는 그림을 SHARE_IMAGE_SIZE 크기로 받아 링크에 담을 AVIF 로 줄인다.
  * 브라우저는 캔버스에서 AVIF 를 만들지 못해 WebAssembly 로 만든 압축 프로그램을 워커에서 돌린다.
+ * 한 번 줄이는 데 몇 초 걸리므로, 줄이는 중에 다시 부르면 앞 요청은 오류로 끝내고 워커를 멈춘 뒤 새로 만든다.
+ * 그림이 다시 바뀌면 앞 결과는 쓰이지 않기 때문이다.
  */
 export function compressShareImage(
   drawImage: (context: CanvasRenderingContext2D, size: number) => void,
@@ -70,16 +77,20 @@ export function compressShareImage(
   drawImage(context, SHARE_IMAGE_SIZE);
   const image = context.getImageData(0, 0, SHARE_IMAGE_SIZE, SHARE_IMAGE_SIZE);
 
+  cancelEncoding?.();
   encoder ??= new Worker(new URL("./shareEncoder.ts", import.meta.url), { type: "module" });
   const worker = encoder;
-  const id = ++nextEncodeId;
   return new Promise((resolve, reject) => {
     const finish = (): void => {
       worker.removeEventListener("message", onMessage);
       worker.removeEventListener("error", onError);
+      cancelEncoding = null;
+    };
+    const stopWorker = (): void => {
+      worker.terminate();
+      if (encoder === worker) encoder = null;
     };
     const onMessage = (event: MessageEvent<EncodeResult>): void => {
-      if (event.data.id !== id) return;
       finish();
       if (event.data.failed) {
         reject(new Error("Could not compress the image."));
@@ -88,15 +99,20 @@ export function compressShareImage(
       const { bytes, size } = event.data;
       resolve({ bytes: bytes && new Uint8Array(bytes), size });
     };
-    // 압축 프로그램을 받지 못하면 워커가 멈추므로, 다음에 다시 만들게 비운다.
+    // 압축 프로그램을 받지 못하면 워커가 멈추므로, 다음에 다시 만든다.
     const onError = (): void => {
       finish();
-      if (encoder === worker) encoder = null;
+      stopWorker();
       reject(new Error("Could not load the image compressor."));
     };
     worker.addEventListener("message", onMessage);
     worker.addEventListener("error", onError);
-    worker.postMessage({ id, image, maxBytes: MAX_SHARE_IMAGE_BYTES } satisfies EncodeRequest);
+    cancelEncoding = () => {
+      finish();
+      stopWorker();
+      reject(new Error("A newer image replaced this one."));
+    };
+    worker.postMessage({ image, maxBytes: MAX_SHARE_IMAGE_BYTES } satisfies EncodeRequest);
   });
 }
 
