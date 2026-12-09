@@ -326,7 +326,9 @@ function updateLayout(): void {
 }
 
 updateLayout();
-window.addEventListener("resize", updateLayout);
+// Safari 에서 긴 링크를 열 때 창 resize 이벤트 없이 캔버스 크기만 바뀐 적이 있다.
+// 처음 잰 크기가 남으면 펜던트가 늘어나 흐린 타원이 되므로, 창 대신 캔버스 크기를 직접 지켜본다.
+new ResizeObserver(updateLayout).observe(canvas);
 void showStartImage();
 
 function setEditing(next: boolean): void {
