@@ -82,8 +82,7 @@ const editor = mountEditor(settings, {
 });
 
 const gifMaker = mountGifMaker({
-  source: canvas,
-  captureRect: () => renderer.captureRect(pendant),
+  drawFrame: (context, size) => renderer.drawCapture(context, size, pendant, thread),
   hint,
   button: gifButton,
   dialog: gifDialog,

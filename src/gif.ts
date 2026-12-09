@@ -1,5 +1,4 @@
 import { GIFEncoder, applyPalette, quantize, type Palette } from "gifenc";
-import type { CaptureRect } from "./render";
 
 /** 녹화 길이(초) */
 const RECORD_SECONDS = 5;
@@ -14,10 +13,8 @@ const FRAMES_PER_CHUNK = 10;
 type GifState = "idle" | "armed" | "recording" | "encoding";
 
 type GifOptions = {
-  /** 펜던트를 그리는 화면 캔버스 */
-  source: HTMLCanvasElement;
-  /** 지금 GIF 로 담을 화면 캔버스 영역 */
-  captureRect: () => CaptureRect;
+  /** 지금 펜던트를 size px 정사각형 캔버스에 그린다. */
+  drawFrame: (context: CanvasRenderingContext2D, size: number) => void;
   /** 녹화 안내와 진행 상황을 보여 줄 문구 */
   hint: HTMLElement;
   button: HTMLButtonElement;
@@ -38,7 +35,7 @@ export type GifMaker = {
  * 다 만들면 미리보기와 저장·공유 버튼이 있는 창을 띄운다.
  */
 export function mountGifMaker(options: GifOptions): GifMaker {
-  const { source, hint, button, dialog } = options;
+  const { hint, button, dialog } = options;
   const preview = dialog.querySelector<HTMLImageElement>("#gif-preview")!;
   const saveLink = dialog.querySelector<HTMLAnchorElement>("#gif-save")!;
   const shareButton = dialog.querySelector<HTMLButtonElement>("#gif-share")!;
@@ -48,7 +45,7 @@ export function mountGifMaker(options: GifOptions): GifMaker {
   frameCanvas.width = GIF_SIZE;
   frameCanvas.height = GIF_SIZE;
   const frameContext = frameCanvas.getContext("2d", { willReadFrequently: true })!;
-  // 화면 캔버스는 펜던트 밖이 투명하므로 페이지 배경과 같은 그러데이션을 먼저 깐다.
+  // 펜던트만 그리므로 페이지 배경과 같은 그러데이션을 먼저 깐다.
   const background = frameContext.createRadialGradient(
     GIF_SIZE * 0.5,
     GIF_SIZE * 0.4,
@@ -83,13 +80,11 @@ export function mountGifMaker(options: GifOptions): GifMaker {
     hint.classList.remove("hidden");
   }
 
-  /** 지금 화면을 GIF 크기로 옮겨 팔레트 번호 배열로 바꾼다. */
+  /** 지금 펜던트를 GIF 크기로 그려 팔레트 번호 배열로 바꾼다. */
   function captureFrame(): Uint8Array {
-    const rect = options.captureRect();
     frameContext.fillStyle = background;
     frameContext.fillRect(0, 0, GIF_SIZE, GIF_SIZE);
-    frameContext.imageSmoothingQuality = "high";
-    frameContext.drawImage(source, rect.x, rect.y, rect.size, rect.size, 0, 0, GIF_SIZE, GIF_SIZE);
+    options.drawFrame(frameContext, GIF_SIZE);
     const { data } = frameContext.getImageData(0, 0, GIF_SIZE, GIF_SIZE);
     // 첫 장에 펜던트, 그림, 실, 그림자의 색이 모두 들어 있으므로 첫 장으로 만든 팔레트를 모든 장에 쓴다.
     // 장마다 팔레트를 새로 만들면 같은 자리의 색이 장마다 달라져 깜빡인다.

@@ -14,18 +14,15 @@ const HANDLE_ACTIVE_RADIUS_PX = 12;
 const HANDLE_REACH_PX = 26;
 const HANDLE_COLOR = "#2f2b26";
 const THREAD_ENDS: ThreadEnd[] = ["start", "end"];
-/** GIF 로 담는 정사각형의 반변 (펜던트 반지름 단위). 고리와 아래로 진 그림자까지 들어간다. */
+/** GIF 정사각형의 반변 (펜던트 반지름 단위). 고리와 아래로 진 그림자까지 들어간다. */
 const CAPTURE_HALF = 1.5;
 /** GIF 영역 가운데를 펜던트 가운데보다 이만큼 아래에 둔다. 그림자가 아래로 지기 때문이다. */
 const CAPTURE_DROP = 0.05;
 /**
- * 펜던트가 쉬는 자리에서 이 거리 안으로 움직이면 GIF 영역을 그대로 두어 흔드는 움직임이 보이게 한다.
- * 더 멀리 가면 영역이 따라가 펜던트가 잘리지 않는다.
+ * GIF 안에서 펜던트가 가운데에서 벗어날 수 있는 거리. 이만큼은 흔드는 움직임이 보이고,
+ * 더 멀리 가면 GIF 영역이 따라가 펜던트가 잘리지 않는다.
  */
 const CAPTURE_ROOM = 0.2;
-
-/** 화면 캔버스 안의 정사각형 영역 (캔버스 px) */
-export type CaptureRect = { x: number; y: number; size: number };
 
 /** 펜던트, 그림, 실, 투명 케이스를 캔버스에 그린다. 그림 단위는 펜던트 반지름이다. */
 export class Renderer {
@@ -95,13 +92,20 @@ export class Renderer {
     };
   }
 
-  /** GIF 로 담을 화면 캔버스 영역. 펜던트와 고리, 그림자가 들어가는 정사각형이다. */
-  captureRect(pendant: Pendant): CaptureRect {
-    const follow = (offset: number) => offset - Math.min(CAPTURE_ROOM, Math.max(-CAPTURE_ROOM, offset));
-    const half = CAPTURE_HALF * this.radius;
-    const centerX = this.centerX + follow(pendant.x) * this.radius;
-    const centerY = this.centerY + (follow(pendant.y) + CAPTURE_DROP) * this.radius;
-    return { x: (centerX - half) * this.dpr, y: (centerY - half) * this.dpr, size: 2 * half * this.dpr };
+  /**
+   * GIF 한 장을 size px 정사각형 캔버스에 그린다. 바탕은 부르는 쪽이 먼저 깐다.
+   * 화면과 따로 그리므로 창이 좁아 펜던트가 화면 밖으로 나가도 GIF 에서는 잘리지 않는다.
+   */
+  drawCapture(target: CanvasRenderingContext2D, size: number, pendant: Pendant, thread: Thread): void {
+    const room = (offset: number) => Math.min(CAPTURE_ROOM, Math.max(-CAPTURE_ROOM, offset));
+    const scale = size / (2 * CAPTURE_HALF);
+    target.save();
+    target.translate(size / 2 + room(pendant.x) * scale, size / 2 + (room(pendant.y) - CAPTURE_DROP) * scale);
+    target.scale(scale, scale);
+    // 화면 크기로 만든 그림을 작게 줄여 그리므로 부드럽게 줄인다.
+    target.imageSmoothingQuality = "high";
+    this.drawPendant(target, scale, thread);
+    target.restore();
   }
 
   /** 편집 모드에서 화면 좌표 가까이에 있는 실 끝 손잡이를 찾는다. 없으면 null 이다. */
@@ -129,14 +133,19 @@ export class Renderer {
     ctx.save();
     ctx.translate(this.centerX + pendant.x * this.radius, this.centerY + pendant.y * this.radius);
     ctx.scale(this.radius, this.radius);
-    this.drawShadow();
-    this.drawLoop();
-    this.drawBody();
-    if (this.card) ctx.drawImage(this.card, -1, -1, 2, 2);
-    this.drawThread(thread);
-    this.drawGlass();
+    this.drawPendant(ctx, this.radius * this.dpr, thread);
     if (editing) this.drawHandles(thread, activeEnd);
     ctx.restore();
+  }
+
+  /** 펜던트 가운데를 원점, 반지름을 1로 맞춘 ctx 에 펜던트를 그린다. pixels 는 반지름 1이 차지하는 캔버스 px 이다. */
+  private drawPendant(ctx: CanvasRenderingContext2D, pixels: number, thread: Thread): void {
+    this.drawShadow(ctx, pixels);
+    this.drawLoop(ctx);
+    this.drawBody(ctx);
+    if (this.card) ctx.drawImage(this.card, -1, -1, 2, 2);
+    this.drawThread(ctx, thread);
+    this.drawGlass(ctx);
   }
 
   private buildCard(): void {
@@ -179,9 +188,8 @@ export class Renderer {
     c.restore();
   }
 
-  private drawShadow(): void {
-    const { ctx } = this;
-    const pixels = this.radius * this.dpr;
+  /** 그림자 흐림과 거리는 변환을 받지 않아 캔버스 px 로 정한다. */
+  private drawShadow(ctx: CanvasRenderingContext2D, pixels: number): void {
     ctx.save();
     ctx.shadowColor = "rgba(45, 38, 30, 0.28)";
     ctx.shadowBlur = 0.22 * pixels;
@@ -194,8 +202,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawLoop(): void {
-    const { ctx } = this;
+  private drawLoop(ctx: CanvasRenderingContext2D): void {
     ctx.beginPath();
     ctx.arc(0, LOOP_CENTER_Y, 0.066, 0, Math.PI * 2);
     ctx.lineWidth = 0.042;
@@ -210,8 +217,7 @@ export class Renderer {
     }
   }
 
-  private drawBody(): void {
-    const { ctx } = this;
+  private drawBody(ctx: CanvasRenderingContext2D): void {
     const body = ctx.createLinearGradient(-1, -1, 1, 1);
     body.addColorStop(0, "#eef0f2");
     body.addColorStop(1, "#c6cbd0");
@@ -222,8 +228,7 @@ export class Renderer {
   }
 
   /** 실을 그림의 잉크 선처럼 그리고, 옅은 그림자와 가는 반사광으로 판 위에 놓인 실처럼 보이게 한다. */
-  private drawThread(thread: Thread): void {
-    const { ctx } = this;
+  private drawThread(ctx: CanvasRenderingContext2D, thread: Thread): void {
     const width = thread.thickness;
 
     ctx.save();
@@ -231,17 +236,17 @@ export class Renderer {
     ctx.lineJoin = "round";
 
     // 빛은 화면 왼쪽 위에서 오므로 그림자는 오른쪽 아래, 반사광은 왼쪽 위로 비킨다.
-    this.traceThread(thread, { x: 0.2 * width, y: 0.4 * width });
+    this.traceThread(ctx, thread, { x: 0.2 * width, y: 0.4 * width });
     ctx.lineWidth = width * 1.15;
     ctx.strokeStyle = "rgba(40, 30, 20, 0.2)";
     ctx.stroke();
 
-    this.traceThread(thread, { x: 0, y: 0 });
+    this.traceThread(ctx, thread, { x: 0, y: 0 });
     ctx.lineWidth = width;
     ctx.strokeStyle = THREAD_COLOR;
     ctx.stroke();
 
-    this.traceThread(thread, { x: -0.17 * width, y: -0.2 * width });
+    this.traceThread(ctx, thread, { x: -0.17 * width, y: -0.2 * width });
     ctx.lineWidth = width * 0.25;
     ctx.strokeStyle = "rgba(255, 255, 255, 0.13)";
     ctx.stroke();
@@ -249,8 +254,7 @@ export class Renderer {
   }
 
   /** 계산 점 사이의 중간점을 이어 각진 곳 없는 곡선 경로를 만든다. 계산 점이 곡선의 조절점이 된다. */
-  private traceThread(thread: Thread, offset: Vec2): void {
-    const { ctx } = this;
+  private traceThread(ctx: CanvasRenderingContext2D, thread: Thread, offset: Vec2): void {
     const { xs, ys, count } = thread;
     ctx.beginPath();
     ctx.moveTo(xs[0] + offset.x, ys[0] + offset.y);
@@ -262,8 +266,7 @@ export class Renderer {
     ctx.lineTo(xs[count - 1] + offset.x, ys[count - 1] + offset.y);
   }
 
-  private drawGlass(): void {
-    const { ctx } = this;
+  private drawGlass(ctx: CanvasRenderingContext2D): void {
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, 1, 0, Math.PI * 2);
