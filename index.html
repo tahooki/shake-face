@@ -11,8 +11,11 @@
   <body>
     <canvas id="stage" aria-label="흔들 수 있는 얼굴 펜던트"></canvas>
     <div id="dock" class="dock">
-      <p id="hint" class="hint">펜던트를 잡고 흔들어 보세요</p>
-      <button id="edit-open" class="edit-open" type="button">편집</button>
+      <p id="hint" class="hint" role="status">펜던트를 잡고 흔들어 보세요</p>
+      <div class="dock-actions">
+        <button id="gif-open" class="dock-button secondary" type="button">GIF</button>
+        <button id="edit-open" class="dock-button" type="button">편집</button>
+      </div>
     </div>
     <section id="editor" class="editor" aria-label="펜던트 편집" hidden>
       <p class="editor-tip">실 끝 점이나 그림을 끌어 옮기세요</p>
@@ -40,6 +43,14 @@
       </div>
       <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
     </section>
+    <dialog id="gif-dialog" class="gif-dialog" aria-label="만든 GIF">
+      <img id="gif-preview" class="gif-preview" alt="녹화한 펜던트 GIF" />
+      <div class="editor-row">
+        <a id="gif-save" class="button primary" download="wobble-face.gif">저장</a>
+        <button id="gif-share" type="button" hidden>공유</button>
+        <button id="gif-close" type="button">닫기</button>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

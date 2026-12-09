@@ -14,6 +14,18 @@ const HANDLE_ACTIVE_RADIUS_PX = 12;
 const HANDLE_REACH_PX = 26;
 const HANDLE_COLOR = "#2f2b26";
 const THREAD_ENDS: ThreadEnd[] = ["start", "end"];
+/** GIF 로 담는 정사각형의 반변 (펜던트 반지름 단위). 고리와 아래로 진 그림자까지 들어간다. */
+const CAPTURE_HALF = 1.5;
+/** GIF 영역 가운데를 펜던트 가운데보다 이만큼 아래에 둔다. 그림자가 아래로 지기 때문이다. */
+const CAPTURE_DROP = 0.05;
+/**
+ * 펜던트가 쉬는 자리에서 이 거리 안으로 움직이면 GIF 영역을 그대로 두어 흔드는 움직임이 보이게 한다.
+ * 더 멀리 가면 영역이 따라가 펜던트가 잘리지 않는다.
+ */
+const CAPTURE_ROOM = 0.2;
+
+/** 화면 캔버스 안의 정사각형 영역 (캔버스 px) */
+export type CaptureRect = { x: number; y: number; size: number };
 
 /** 펜던트, 그림, 실, 투명 케이스를 캔버스에 그린다. 그림 단위는 펜던트 반지름이다. */
 export class Renderer {
@@ -81,6 +93,15 @@ export class Renderer {
       x: (clientX - rect.left - this.centerX) / this.radius,
       y: (clientY - rect.top - this.centerY) / this.radius,
     };
+  }
+
+  /** GIF 로 담을 화면 캔버스 영역. 펜던트와 고리, 그림자가 들어가는 정사각형이다. */
+  captureRect(pendant: Pendant): CaptureRect {
+    const follow = (offset: number) => offset - Math.min(CAPTURE_ROOM, Math.max(-CAPTURE_ROOM, offset));
+    const half = CAPTURE_HALF * this.radius;
+    const centerX = this.centerX + follow(pendant.x) * this.radius;
+    const centerY = this.centerY + (follow(pendant.y) + CAPTURE_DROP) * this.radius;
+    return { x: (centerX - half) * this.dpr, y: (centerY - half) * this.dpr, size: 2 * half * this.dpr };
   }
 
   /** 편집 모드에서 화면 좌표 가까이에 있는 실 끝 손잡이를 찾는다. 없으면 null 이다. */

@@ -70,7 +70,12 @@ body {
   opacity: 0;
 }
 
-.edit-open {
+.dock-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.dock-button {
   min-width: 96px;
   padding: 11px 24px;
   border: none;
@@ -83,6 +88,17 @@ body {
   font-weight: 500;
   cursor: pointer;
   pointer-events: auto;
+}
+
+.dock-button.secondary {
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(47, 43, 38, 0.12);
+  color: #2f2b26;
+}
+
+.dock-button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .editor {
@@ -130,7 +146,9 @@ body {
 }
 
 .editor button,
-.editor .button {
+.editor .button,
+.gif-dialog button,
+.gif-dialog .button {
   padding: 10px 6px;
   border: 1px solid #d6d0c6;
   border-radius: 10px;
@@ -143,7 +161,8 @@ body {
   cursor: pointer;
 }
 
-.editor .primary {
+.editor .primary,
+.gif-dialog .primary {
   border-color: #2f2b26;
   background: #2f2b26;
   color: #fff;
@@ -156,6 +175,29 @@ body {
 
 .editor-status:empty {
   display: none;
+}
+
+.gif-dialog {
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px;
+  border: none;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+  color: inherit;
+  font-size: 14px;
+}
+
+.gif-dialog::backdrop {
+  background: rgba(47, 43, 38, 0.35);
+}
+
+.gif-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 12px;
+  border-radius: 12px;
 }
 
 @media (min-width: 900px) {
