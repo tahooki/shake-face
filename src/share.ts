@@ -1,4 +1,4 @@
-import { MAX_IMAGE_SCALE, MIN_END_GAP, MIN_IMAGE_SCALE, type Settings, type Vec2 } from "./config";
+import { DEFAULT_SETTINGS, MAX_IMAGE_SCALE, MIN_END_GAP, MIN_IMAGE_SCALE, type Settings, type Vec2 } from "./config";
 import type { EncodeRequest, EncodeResult } from "./shareEncoder";
 
 /** 지금 주소와 공유 링크 # 뒤의 시작. 데이터 형식을 바꾸면 번호를 올린다. */
@@ -61,8 +61,8 @@ const HEADER_SIZE_V1 = VERSION_OFFSET + 1;
 
 export type SharedPendant = {
   settings: Settings;
-  /** 링크에 담긴 그림 파일. null 이면 기본 그림이다. */
-  image: Blob | null;
+  /** 링크에 담긴 그림 파일. null 이면 기본 그림이다. 이미 링크용으로 줄인 파일이라 다시 보낼 때도 그대로 싣는다. */
+  image: Uint8Array<ArrayBuffer> | null;
   /** 링크에 담긴 실 모양. 없으면 처음 옆선 모양에서 시작한다. */
   shape: Vec2[] | null;
 };
@@ -198,13 +198,17 @@ export function readShareLink(hash: string): SharedPendant | null {
   const imageStart = headerSize + shapeSize;
   const image = bytes.subarray(imageStart);
   if (imageKind === 0 && bytes.length === imageStart) return { settings, image: null, shape };
-  if (imageKind === 1 && bytes.length > imageStart) return { settings, image: new Blob([image]), shape };
+  if (imageKind === 1 && bytes.length > imageStart) {
+    // 링크의 그림은 보낸 사람이 옮기고 키운 자리대로 원 안을 그린 것이다. 그 자리를 다시 적용하면 두 번 키워지므로 처음 자리에 놓는다.
+    settings.image = { ...DEFAULT_SETTINGS.image };
+    return { settings, image, shape };
+  }
   throw new Error("Unknown image data.");
 }
 
 /** 링크로 받은 그림을 연다. 이 화면에서 만든 링크의 그림보다 훨씬 크면 열지 않는다. */
-export async function openSharedImage(image: Blob): Promise<ImageBitmap> {
-  const bitmap = await createImageBitmap(image);
+export async function openSharedImage(image: Uint8Array<ArrayBuffer>): Promise<ImageBitmap> {
+  const bitmap = await createImageBitmap(new Blob([image]));
   if (Math.max(bitmap.width, bitmap.height) > MAX_SHARED_IMAGE_SIDE) {
     bitmap.close();
     throw new Error("The shared image is too large.");

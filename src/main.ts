@@ -169,7 +169,7 @@ if (brokenLink) {
  */
 function keepSharedPendant(): void {
   if (!shared) return;
-  const saving = shared.image ? saveCustomImage(shared.image) : clearCustomImage();
+  const saving = shared.image ? saveCustomImage(new Blob([shared.image])) : clearCustomImage();
   void saving.catch(() => editor.setStatus("Couldn't save the image. It will be gone after reload."));
   shared = null;
 }
@@ -264,17 +264,7 @@ function prepareShareImage(): Promise<ShareImage> {
   shareImage = pending;
   pending.then(
     (result) => {
-      if (pending !== shareImage) return;
-      // 줄인 그림을 주소에도 실을 수 있게 두고 주소를 다시 적는다.
-      readyImage = result.bytes;
-      syncUrl();
-      const sizes = `${formatKilobytes(result.size)} (max ${formatKilobytes(MAX_SHARE_IMAGE_BYTES)})`;
-      setLinkAllowed(result.bytes !== null);
-      editor.setShareSize(
-        result.bytes
-          ? `Photo adds ${sizes} to the link. The address and the Send button both include it.`
-          : `Too detailed to share. ${sizes}. Drag the photo in the circle, or copy the address without it.`,
-      );
+      if (pending === shareImage) useShareImage(result);
     },
     () => {
       // 줄이지 못했으면 링크 버튼을 누를 때 다시 줄인다.
@@ -284,6 +274,30 @@ function prepareShareImage(): Promise<ShareImage> {
     },
   );
   return pending;
+}
+
+/**
+ * 링크로 받은 그림은 이미 링크용으로 줄인 파일이다. 다시 줄이면 링크를 건네받을 때마다 화질이 떨어지므로 그대로 싣는다.
+ * 그림을 옮기거나 키우거나 바꾸면 onShareImageChange 가 그때 다시 줄인다.
+ */
+function useReceivedImage(bytes: Uint8Array): void {
+  window.clearTimeout(shareImageTimer);
+  const result = { bytes, size: bytes.length };
+  shareImage = Promise.resolve(result);
+  useShareImage(result);
+}
+
+/** 줄인 그림을 주소에도 실을 수 있게 두고 주소를 다시 적는다. 크기를 편집 패널에 보여 주고, 한도를 넘으면 링크 버튼을 끈다. */
+function useShareImage(result: ShareImage): void {
+  readyImage = result.bytes;
+  syncUrl();
+  const sizes = `${formatKilobytes(result.size)} (max ${formatKilobytes(MAX_SHARE_IMAGE_BYTES)})`;
+  setLinkAllowed(result.bytes !== null);
+  editor.setShareSize(
+    result.bytes
+      ? `Photo adds ${sizes} to the link. The address and the Send button both include it.`
+      : `Too detailed to share. ${sizes}. Drag the photo in the circle, or copy the address without it.`,
+  );
 }
 
 function setLinkAllowed(allowed: boolean): void {
@@ -322,9 +336,7 @@ async function showStartImage(): Promise<void> {
   if (version === imageVersion) {
     usingBaseImage = custom === null;
     if (shared?.image) {
-      // 링크의 그림을 그대로 띄웠으면 주소도 그 링크를 그대로 둔다. 그림을 줄이면 그때 다시 적는다.
-      lastUrl = location.href;
-      onShareImageChange();
+      useReceivedImage(shared.image);
     } else {
       syncUrl();
     }
@@ -359,7 +371,7 @@ async function storeOwnImage(): Promise<void> {
     return;
   }
   if (shared?.image) {
-    await saveCustomImage(shared.image).catch(() => showImageSaveError());
+    await saveCustomImage(new Blob([shared.image])).catch(() => showImageSaveError());
     return;
   }
   const canvas = document.createElement("canvas");
@@ -397,16 +409,14 @@ async function openPendant(next: SharedPendant): Promise<void> {
   usingBaseImage = image === null;
   if (image) {
     renderer.setImage(image);
-    await saveCustomImage(next.image!).catch(() => showImageSaveError());
-    // 받은 그림을 주소에 다시 싣기 위해 지금 크기로 줄여 둔다.
-    lastUrl = location.href;
-    onShareImageChange();
+    useReceivedImage(next.image!);
+    await saveCustomImage(new Blob([next.image!])).catch(() => showImageSaveError());
   } else {
+    onShareImageChange();
     void clearCustomImage().catch(() => undefined);
     showImage(++imageVersion, await loadBaseImage(BASE_IMAGE_URL).catch(() => null));
   }
   editor.setStatus(next.image && !image ? "Couldn't open the photo in this link." : "");
-  onShareImageChange();
   lastUrl = location.href;
   syncUrl();
 }
