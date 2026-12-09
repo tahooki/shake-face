@@ -13,6 +13,8 @@ const HANDLE_RADIUS_PX = 9;
 const HANDLE_ACTIVE_RADIUS_PX = 12;
 const HANDLE_REACH_PX = 26;
 const HANDLE_COLOR = "#2f2b26";
+/** 손잡이 불투명도. 손잡이 밑의 실 끝이 비쳐 보여 고정점의 정확한 자리를 알 수 있게 한다. */
+const HANDLE_OPACITY = 0.5;
 const THREAD_ENDS: ThreadEnd[] = ["start", "end"];
 /** GIF 정사각형의 반변 (펜던트 반지름 단위). 고리와 아래로 진 그림자까지 들어간다. */
 const CAPTURE_HALF = 1.5;
@@ -330,6 +332,8 @@ export class Renderer {
   private drawHandles(thread: Thread, activeEnd: ThreadEnd | null): void {
     const { ctx } = this;
     const pixel = 1 / this.radius;
+    ctx.save();
+    ctx.globalAlpha = HANDLE_OPACITY;
     for (const which of THREAD_ENDS) {
       const point = thread.endPoint(which);
       const radius = (which === activeEnd ? HANDLE_ACTIVE_RADIUS_PX : HANDLE_RADIUS_PX) * pixel;
@@ -345,5 +349,6 @@ export class Renderer {
       ctx.strokeStyle = HANDLE_COLOR;
       ctx.stroke();
     }
+    ctx.restore();
   }
 }
