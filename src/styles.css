@@ -147,6 +147,11 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+.corner-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .icon-button {
   display: grid;
   place-items: center;
@@ -241,6 +246,15 @@ body {
 }
 
 .editor-status:empty {
+  display: none;
+}
+
+.share-size {
+  margin: 0;
+  color: #776f64;
+}
+
+.share-size:empty {
   display: none;
 }
 

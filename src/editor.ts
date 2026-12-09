@@ -26,12 +26,15 @@ export type Editor = {
   refresh: () => void;
   /** 그림을 열거나 저장하지 못했을 때 패널에 알린다. 빈 문자열이면 지운다. */
   setStatus: (text: string) => void;
+  /** 링크에 담을 그림의 크기와 한도를 그림 묶음 아래에 보여 준다. 빈 문자열이면 지운다. */
+  setShareSize: (text: string) => void;
 };
 
 /** 편집 패널의 슬라이더와 버튼을 설정과 동작에 잇는다. 실 끝 손잡이 끌기는 main.ts 에서 처리한다. */
 export function mountEditor(settings: Settings, options: EditorOptions): Editor {
   const panel = document.querySelector<HTMLElement>("#editor")!;
   const status = document.querySelector<HTMLElement>("#editor-status")!;
+  const shareSize = document.querySelector<HTMLElement>("#share-size")!;
   const fileInput = document.querySelector<HTMLInputElement>("#image-input")!;
   const lengthInput = document.querySelector<HTMLInputElement>("#length-input")!;
   const imageScaleInput = document.querySelector<HTMLInputElement>("#image-scale-input")!;
@@ -102,6 +105,9 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
     refresh,
     setStatus: (text) => {
       status.textContent = text;
+    },
+    setShareSize: (text) => {
+      shareSize.textContent = text;
     },
   };
 }

@@ -12,7 +12,16 @@ import { mountCapture } from "./capture";
 import { clearCustomImage, loadBaseImage, loadCustomImage, prepareImage, saveCustomImage } from "./imageStore";
 import { Pendant } from "./pendant";
 import { Renderer } from "./render";
-import { createShareLink, mountLinkShare, openSharedImage, readShareLink, type SharedPendant } from "./share";
+import {
+  MAX_SHARE_IMAGE_BYTES,
+  compressShareImage,
+  createShareLink,
+  mountLinkShare,
+  openSharedImage,
+  readShareLink,
+  type ShareImage,
+  type SharedPendant,
+} from "./share";
 import { Thread, type ThreadEnd } from "./thread";
 
 /** 물리 계산 간격. 실이 자기 자신을 뚫고 지나가지 않도록 화면 주사율보다 촘촘하게 계산한다. */
@@ -25,6 +34,8 @@ const GRAVITY = 9.81;
 const METERS_PER_CSS_PIXEL = 0.0254 / 96;
 /** 마우스 휠로 그림 크기를 바꾸는 빠르기. 휠 한 칸(deltaY 100)에 약 0.86배나 1.16배가 된다. */
 const WHEEL_ZOOM_RATE = 0.0015;
+/** 그림을 옮기거나 키우는 동안 매번 줄이지 않도록, 손을 멈추고 이만큼 지나면 링크용 그림을 줄인다. */
+const SHARE_IMAGE_DELAY_MS = 600;
 const BASE_IMAGE_URL = `${import.meta.env.BASE_URL}base-face.png`;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
@@ -110,12 +121,12 @@ const capture = mountCapture({
 mountLinkShare({
   button: linkButton,
   dialog: linkDialog,
-  createLink: () =>
-    createShareLink(
-      location.href.split("#")[0],
-      settings,
-      usingBaseImage ? null : (context, size) => renderer.drawCircleImage(context, size),
-    ),
+  createLink: async () => {
+    const pageUrl = location.href.split("#")[0];
+    if (usingBaseImage) return createShareLink(pageUrl, settings, null);
+    const { bytes } = await (shareImage ?? prepareShareImage());
+    return bytes && createShareLink(pageUrl, settings, bytes);
+  },
 });
 
 if (brokenLink) showBrokenLink();
@@ -157,6 +168,7 @@ function transformImage(ratio: number, pivot: Vec2, shift: Vec2): void {
   };
   renderer.setImageFrame(settings.image);
   editor.refresh();
+  onShareImageChange();
 }
 
 /** 새 그림이나 기본 그림을 띄울 때 그림을 원을 꽉 채우는 처음 자리로 되돌린다. */
@@ -171,6 +183,55 @@ function resetImageFrame(): void {
 let imageVersion = 0;
 /** 기본 그림을 띄우고 있으면 true 다. 공유 링크에 그림을 담을지를 정한다. */
 let usingBaseImage = true;
+
+/**
+ * 링크에 담을 그림을 줄이는 중이거나 줄인 결과. 기본 그림이거나, 그림이 바뀐 뒤 아직 줄이지 않았으면 null 이다.
+ * 처음 띄운 그림은 링크 버튼을 누를 때 줄여, 그냥 보러 온 사람이 압축 프로그램을 받지 않게 한다.
+ */
+let shareImage: Promise<ShareImage> | null = null;
+let shareImageTimer = 0;
+
+/** 그림이나 그림 자리가 바뀌면 부른다. 앞서 줄인 결과를 버리고, 올린 그림이면 잠시 뒤 다시 줄인다. */
+function onShareImageChange(): void {
+  window.clearTimeout(shareImageTimer);
+  shareImage = null;
+  setLinkAllowed(true);
+  editor.setShareSize("");
+  if (!usingBaseImage) shareImageTimer = window.setTimeout(() => void prepareShareImage(), SHARE_IMAGE_DELAY_MS);
+}
+
+/** 지금 그림을 링크에 담을 크기로 줄이고, 크기를 편집 패널에 보여 준다. 한도를 넘으면 링크 버튼을 끈다. */
+function prepareShareImage(): Promise<ShareImage> {
+  window.clearTimeout(shareImageTimer);
+  editor.setShareSize("Checking share size...");
+  const pending = compressShareImage((context, size) => renderer.drawCircleImage(context, size));
+  shareImage = pending;
+  pending.then(
+    (result) => {
+      if (pending !== shareImage) return;
+      const sizes = `${formatKilobytes(result.size)} (max ${formatKilobytes(MAX_SHARE_IMAGE_BYTES)})`;
+      setLinkAllowed(result.bytes !== null);
+      editor.setShareSize(result.bytes ? `Share size ${sizes}` : `Too detailed to share. ${sizes}`);
+    },
+    () => {
+      // 줄이지 못했으면 링크 버튼을 누를 때 다시 줄인다.
+      if (pending !== shareImage) return;
+      shareImage = null;
+      editor.setShareSize("");
+    },
+  );
+  return pending;
+}
+
+function setLinkAllowed(allowed: boolean): void {
+  linkButton.disabled = !allowed;
+  linkButton.title = allowed ? "Share link" : "Too detailed to share";
+}
+
+/** 바이트를 KB 로 적는다. 한도에 걸친 크기가 한도와 같아 보이지 않게 소수 첫째 자리에서 올림한다. */
+function formatKilobytes(bytes: number): string {
+  return `${Math.ceil(bytes / 100) / 10} KB`;
+}
 
 function showImage(version: number, image: ImageBitmap | null): void {
   if (!image) return;
@@ -224,6 +285,7 @@ async function replaceImage(file: File): Promise<void> {
   resetImageFrame();
   renderer.setImage(prepared.bitmap);
   usingBaseImage = false;
+  onShareImageChange();
   await saveCustomImage(prepared.blob).catch(() => {
     editor.setStatus("Couldn't save the image. It will be gone after reload.");
   });
@@ -234,6 +296,7 @@ async function useBaseImage(): Promise<void> {
   editor.setStatus("");
   resetImageFrame();
   usingBaseImage = true;
+  onShareImageChange();
   void clearCustomImage().catch(() => {
     editor.setStatus("Couldn't remove the image. It will be back after reload.");
   });
@@ -276,6 +339,8 @@ function setEditing(next: boolean): void {
   editor.setOpen(next);
   canvas.classList.toggle("editing", next);
   updateLayout();
+  // 저장해 둔 그림이나 받은 그림으로 편집을 열면 링크에 담을 크기를 그때 확인해 보여 준다.
+  if (next && !usingBaseImage && !shareImage) void prepareShareImage();
 }
 
 editButton.addEventListener("click", () => setEditing(true));

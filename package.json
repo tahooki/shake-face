@@ -13,6 +13,7 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
+    "@jsquash/avif": "^2.1.1",
     "gifenc": "^1.0.3"
   }
 }

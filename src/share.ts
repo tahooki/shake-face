@@ -1,16 +1,16 @@
 import { MAX_IMAGE_SCALE, MIN_IMAGE_SCALE, type Settings } from "./config";
+import type { EncodeRequest, EncodeResult } from "./shareEncoder";
 import { MIN_END_GAP } from "./thread";
 
 /** 공유 링크 # 뒤의 시작. 데이터 형식을 바꾸면 번호를 올린다. */
 const LINK_PREFIX = "#v1.";
-/** 링크 전체 길이 상한. 메신저가 긴 링크를 자르지 않을 만한 길이로 잡은 잠정 값이다. */
-const MAX_LINK_LENGTH = 8000;
+/** 링크에 담는 그림의 한 변(px). 받는 쪽 휴대폰 화면에서 그림이 흐려 보이지 않을 만큼으로 잡았다. */
+const SHARE_IMAGE_SIZE = 512;
 /**
- * 링크에 넣는 그림의 한 변(px)과 압축 품질. 링크가 길면 품질부터 낮추고, 그래도 길면 크기를 줄인다.
- * 선 그림은 384px 에 들어가고, 색과 무늬가 많은 그림은 192px 안팎까지 줄어든다.
+ * 링크에 담는 그림 파일의 최대 크기(바이트). 링크가 Chrome 주소창이 다 보여 주는 32,768자 안에 들도록 잡았다.
+ * 가장 낮은 품질로 줄여도 넘으면 링크를 만들지 않는다.
  */
-const IMAGE_SIZES = [384, 320, 256, 224, 192, 160, 128];
-const IMAGE_QUALITIES = [0.6, 0.45, 0.3];
+export const MAX_SHARE_IMAGE_BYTES = 24_000;
 /** 받은 그림이 이보다 크면 이 화면에서 만든 링크가 아니므로 열지 않는다. */
 const MAX_SHARED_IMAGE_SIDE = 1024;
 
@@ -38,49 +38,79 @@ export type SharedPendant = {
   image: Blob | null;
 };
 
+export type ShareImage = {
+  /** 링크에 담을 AVIF 파일. 가장 낮은 품질로도 MAX_SHARE_IMAGE_BYTES 를 넘으면 null 이다. */
+  bytes: Uint8Array | null;
+  /** bytes 의 크기(바이트). bytes 가 null 이면 가장 낮은 품질로 줄인 크기다. */
+  size: number;
+};
+
 type LinkShareOptions = {
   button: HTMLButtonElement;
   dialog: HTMLDialogElement;
-  /** 지금 펜던트의 공유 링크를 만든다. 그림이 너무 복잡해 링크에 담지 못하면 null 이다. */
+  /** 지금 펜던트의 공유 링크를 만든다. 그림이 너무 커서 링크에 담지 못하면 null 이다. */
   createLink: () => Promise<string | null>;
 };
 
+/** 링크용 그림을 줄이는 워커. 처음 줄일 때 만들어 AVIF 압축 프로그램(약 3.5MB)을 그때 받는다. */
+let encoder: Worker | null = null;
+let nextEncodeId = 0;
+
 /**
- * 지금 펜던트를 링크로 만든다. drawImage 가 null 이면 기본 그림이라 설정만 담는다.
- * 그림은 drawImage 로 원 안에 보이는 부분을 받아, 링크가 MAX_LINK_LENGTH 안에 들어올 때까지 줄인다.
- * 가장 작게 줄여도 넘으면 null 을 돌려준다.
+ * drawImage 로 원 안에 보이는 그림을 SHARE_IMAGE_SIZE 크기로 받아 링크에 담을 AVIF 로 줄인다.
+ * 브라우저는 캔버스에서 AVIF 를 만들지 못해 WebAssembly 로 만든 압축 프로그램을 워커에서 돌린다.
  */
-export async function createShareLink(
-  pageUrl: string,
-  settings: Settings,
-  drawImage: ((context: CanvasRenderingContext2D, size: number) => void) | null,
-): Promise<string | null> {
+export function compressShareImage(
+  drawImage: (context: CanvasRenderingContext2D, size: number) => void,
+): Promise<ShareImage> {
+  const canvas = document.createElement("canvas");
+  canvas.width = SHARE_IMAGE_SIZE;
+  canvas.height = SHARE_IMAGE_SIZE;
+  const context = canvas.getContext("2d")!;
+  drawImage(context, SHARE_IMAGE_SIZE);
+  const image = context.getImageData(0, 0, SHARE_IMAGE_SIZE, SHARE_IMAGE_SIZE);
+
+  encoder ??= new Worker(new URL("./shareEncoder.ts", import.meta.url), { type: "module" });
+  const worker = encoder;
+  const id = ++nextEncodeId;
+  return new Promise((resolve, reject) => {
+    const finish = (): void => {
+      worker.removeEventListener("message", onMessage);
+      worker.removeEventListener("error", onError);
+    };
+    const onMessage = (event: MessageEvent<EncodeResult>): void => {
+      if (event.data.id !== id) return;
+      finish();
+      if (event.data.failed) {
+        reject(new Error("Could not compress the image."));
+        return;
+      }
+      const { bytes, size } = event.data;
+      resolve({ bytes: bytes && new Uint8Array(bytes), size });
+    };
+    // 압축 프로그램을 받지 못하면 워커가 멈추므로, 다음에 다시 만들게 비운다.
+    const onError = (): void => {
+      finish();
+      if (encoder === worker) encoder = null;
+      reject(new Error("Could not load the image compressor."));
+    };
+    worker.addEventListener("message", onMessage);
+    worker.addEventListener("error", onError);
+    worker.postMessage({ id, image, maxBytes: MAX_SHARE_IMAGE_BYTES } satisfies EncodeRequest);
+  });
+}
+
+/** 지금 펜던트를 링크로 만든다. image 가 null 이면 기본 그림이라 설정만 담는다. */
+export function createShareLink(pageUrl: string, settings: Settings, image: Uint8Array | null): string {
   const linkStart = pageUrl + LINK_PREFIX;
-  if (!drawImage) return linkStart + toBase64Url(encodeHeader(settings, 0));
+  if (!image) return linkStart + toBase64Url(encodeHeader(settings, 0));
 
   // 그림 자리와 크기는 그린 그림에 이미 들어 있으므로 받는 쪽은 처음 자리에 그대로 놓는다.
   const header = encodeHeader({ thread: settings.thread, image: { x: 0, y: 0, scale: 1 } }, 1);
-  let type = "image/webp";
-  for (const size of IMAGE_SIZES) {
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    drawImage(canvas.getContext("2d")!, size);
-    for (const quality of IMAGE_QUALITIES) {
-      let blob = await toBlob(canvas, type, quality);
-      // Safari 는 WebP 를 만들지 못하고 PNG 를 돌려주므로 JPEG 로 바꾼다.
-      if (blob.type !== type) {
-        type = "image/jpeg";
-        blob = await toBlob(canvas, type, quality);
-      }
-      const bytes = new Uint8Array(HEADER_SIZE + blob.size);
-      bytes.set(header);
-      bytes.set(new Uint8Array(await blob.arrayBuffer()), HEADER_SIZE);
-      const link = linkStart + toBase64Url(bytes);
-      if (link.length <= MAX_LINK_LENGTH) return link;
-    }
-  }
-  return null;
+  const bytes = new Uint8Array(HEADER_SIZE + image.length);
+  bytes.set(header);
+  bytes.set(image, HEADER_SIZE);
+  return linkStart + toBase64Url(bytes);
 }
 
 /**
@@ -147,7 +177,13 @@ export function mountLinkShare(options: LinkShareOptions): void {
     copyButton.disabled = true;
     shareButton.hidden = true;
     dialog.showModal();
-    const link = await options.createLink().catch(() => null);
+    let link: string | null;
+    try {
+      link = await options.createLink();
+    } catch {
+      if (current === request) status.textContent = "Couldn't make the link. Try again.";
+      return;
+    }
     if (current !== request) return;
     if (!link) {
       status.textContent = "This image is too detailed to share as a link.";
@@ -198,12 +234,6 @@ function encodeHeader(settings: Settings, imageKind: number): Uint8Array {
   });
   view.setUint8(HEADER_SIZE - 1, imageKind);
   return bytes;
-}
-
-function toBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not encode the image."))), type, quality);
-  });
 }
 
 /** 링크에 그대로 쓸 수 있는 base64url 로 바꾼다. 끝의 = 는 뺀다. */
