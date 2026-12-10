@@ -3,7 +3,7 @@ import type { Pendant } from "./pendant";
 import type { Thread, ThreadEnd } from "./thread";
 
 /** 그림이 원을 다 덮지 못할 때 보이는 바탕색. 기본 그림의 바탕색과 같아서 기본 그림을 옮기거나 줄여도 경계가 보이지 않는다. */
-const CARD_FALLBACK = "#fbeed8";
+const CARD_FALLBACK = "#ffffff";
 /** 기본 그림의 선과 같은 색 */
 const THREAD_COLOR = "#0b0a09";
 /** 펜던트 고리 중심 (펜던트 좌표계) */

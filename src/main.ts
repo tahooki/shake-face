@@ -40,7 +40,7 @@ const WHEEL_ZOOM_RATE = 0.0015;
 const SHARE_IMAGE_DELAY_MS = 600;
 /** 휴대폰 움직임 값이 이보다 오래 오지 않으면 휴대폰이 멈춘 것으로 본다. 기기는 보통 1/60초마다 값을 보낸다. */
 const MOTION_TIMEOUT_MS = 100;
-/** 화면에 띄우는 기본 그림. 원본 PNG(1.25MB)를 WebP 품질 90(57KB)으로 줄였다. */
+/** 화면에 띄우는 기본 그림. 원본 PNG(188KB)를 WebP 품질 90(41KB)으로 줄였다. */
 const BASE_IMAGE_URL = `${import.meta.env.BASE_URL}base-face.webp`;
 /** 내려받기 버튼은 그림을 고쳐 다시 올릴 수 있게 원본 PNG를 준다. 버튼을 누를 때만 받는다. */
 const BASE_IMAGE_DOWNLOAD_URL = `${import.meta.env.BASE_URL}base-face.png`;
