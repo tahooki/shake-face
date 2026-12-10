@@ -46,8 +46,11 @@ const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_SLOP_PX = 24;
 /** 화면에 띄우는 기본 그림. 원본 PNG(188KB)를 WebP 품질 90(41KB)으로 줄였다. */
 const BASE_IMAGE_URL = `${import.meta.env.BASE_URL}base-face.webp`;
-/** 내려받기 버튼은 그림을 고쳐 다시 올릴 수 있게 원본 PNG를 준다. 버튼을 누를 때만 받는다. */
-const BASE_IMAGE_DOWNLOAD_URL = `${import.meta.env.BASE_URL}base-face.png`;
+/**
+ * 내려받기 버튼은 그림을 고쳐 다시 올릴 수 있게 PNG를 준다. 버튼을 누를 때만 받는다.
+ * 기본 실 자리에 빨간 선을 그린 그림이라 그대로 올리면 빨간 선이 기본 실과 거의 같은 자리의 실이 된다.
+ */
+const BASE_IMAGE_DOWNLOAD_URL = `${import.meta.env.BASE_URL}base-face-red-line.png`;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
 const dock = document.querySelector<HTMLElement>("#dock")!;
