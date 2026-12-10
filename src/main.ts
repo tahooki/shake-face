@@ -72,8 +72,11 @@ try {
 } catch {
   brokenLink = true;
 }
-/** # 뒤에 실 모양까지 적는지. # 하나만 남은 빈 주소는 실 모양을 적지 않는다(맨 끝 # 은 Safari 가 지운다). */
-let keepsShape = shared !== null;
+/**
+ * # 뒤에 실 모양까지 적는지. 실 모양을 담은 링크로 열었거나 실을 고친 뒤에만 적는다.
+ * 모양 없이 연 주소에 모양을 덧붙이면 같은 펜던트인데 새로고침할 때마다 주소만 길어진다.
+ */
+let keepsShape = Boolean(shared?.shape);
 const openingHash = shared === null && !brokenLink ? location.hash : null;
 const settings = shared?.settings ?? (openingHash === null ? loadSettings() : null) ?? structuredClone(DEFAULT_SETTINGS);
 const renderer = new Renderer(canvas);
@@ -102,11 +105,11 @@ function applyThreadSettings(): void {
   syncUrl();
 }
 
-/** 고정점, 길이, 굵기를 기본값으로 되돌린다. */
+/** 고정점, 길이, 굵기를 기본값으로 되돌린다. 처음 옆선 모양이 되므로 주소에 실 모양을 적지 않는다. */
 function resetThread(): void {
   Object.assign(settings.thread, structuredClone(DEFAULT_SETTINGS.thread));
   thread = createThread();
-  keepsShape = true;
+  keepsShape = false;
   syncUrl();
   editor.refresh();
 }
@@ -191,11 +194,13 @@ function keepSharedPendant(): void {
  */
 let readyImage: Uint8Array | null = null;
 
-/** 주소에 싣는 펜던트 주소. 그림이 있으면 줄여 둔 그림까지 함께 싣는다. */
+/** 주소에 싣는 펜던트 주소. 그림이 있으면 줄여 둔 그림까지 함께 싣는다. 기본 펜던트면 # 없는 페이지 주소를 돌려준다. */
 function settingsUrl(): string {
   const pageUrl = location.href.split("#")[0];
   const shape = keepsShape ? thread.points() : [];
-  return createShareLink(pageUrl, settings, usingBaseImage ? null : readyImage, shape);
+  const url = createShareLink(pageUrl, settings, usingBaseImage ? null : readyImage, shape);
+  // # 없는 주소도 기본 펜던트로 열리므로 기본 상태에서는 # 뒤를 적지 않는다.
+  return url === createShareLink(pageUrl, DEFAULT_SETTINGS, null, []) ? pageUrl : url;
 }
 
 /** 마지막으로 적은 주소. 실이 계속 흔들려도 같은 주소를 다시 적지 않는다. */
@@ -410,7 +415,7 @@ function showImageSaveError(): void {
  */
 async function openPendant(next: SharedPendant): Promise<void> {
   shared = next;
-  keepsShape = true;
+  keepsShape = next.shape !== null;
   Object.assign(settings, structuredClone(next.settings));
   renderer.setImageFrame(settings.image);
   thread = createThread();

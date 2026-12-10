@@ -130,6 +130,11 @@ export class Thread {
   private controls: number[] | null = null;
   /** 끌고 있는 손잡이. 끄는 내내 잡은 순간의 모양에서 계산하므로 손을 제자리로 되돌리면 실 모양도 돌아온다. */
   private grabbed: Grab | null = null;
+  /**
+   * 링크로 받은 실 모양. 실이 움직이거나 바뀌기 전까지 points() 가 이 점들을 그대로 돌려준다.
+   * 받은 점을 같은 간격으로 다시 놓으면 좌표가 조금씩 달라져, 그 값을 주소에 다시 적으면 열 때마다 주소가 바뀐다.
+   */
+  private received: Vec2[] | null = null;
   /** 실 굵기. 점 간격, 실끼리 떨어질 거리, 꺾일 수 있는 정도가 모두 굵기에서 나온다. */
   thickness: number;
 
@@ -145,6 +150,7 @@ export class Thread {
       // 받은 모양은 받은 길이 그대로 놓는다. 처음 옆선 모양이 원 안에 들어가는 길이와는 상관이 없다.
       this.length = Math.min(Math.max(length, this.minLength()), MAX_LENGTH);
       this.layOut(shape);
+      this.received = shape;
       return;
     }
     // 원 밖으로 나가는 옆선을 테두리로 밀어 넣으면 실이 제 몸을 가로지른 채 시작해 다시 풀리지 않으므로,
@@ -265,7 +271,7 @@ export class Thread {
 
   /** 지금 실 모양의 점들. 주소와 공유 링크에 실 모양을 담을 때 쓴다. */
   points(): Vec2[] {
-    return this.currentPoints();
+    return this.received ?? this.currentPoints();
   }
 
   /** point 에서 실까지의 거리. 실 점 사이가 굵기만큼이라 가장 가까운 실 점까지 잰다. */
@@ -355,8 +361,11 @@ export class Thread {
     for (let i = 0; i < substeps; i++) {
       this.integrate(dt / substeps, motion);
     }
-    // 실이 움직였으면 모양이 바뀌었으므로 다음에 편집할 때 조절점을 다시 고른다.
-    if (this.fastestSpeed > 0) this.controls = null;
+    // 실이 움직였으면 모양이 바뀌었으므로 다음에 편집할 때 조절점을 다시 고르고, 주소에도 바뀐 모양을 적는다.
+    if (this.fastestSpeed > 0) {
+      this.controls = null;
+      this.received = null;
+    }
   }
 
   private integrate(dt: number, motion: FrameMotion): void {
@@ -551,6 +560,7 @@ export class Thread {
 
   /** 주어진 선을 따라 점을 같은 간격으로 놓고, 간격과 충돌을 맞춘 뒤 멈춘 상태로 둔다. */
   private layOut(points: Vec2[]): void {
+    this.received = null;
     const count = Math.max(3, Math.round(this.length / this.thickness) + 1);
     this.segment = this.length / (count - 1);
     const placed = resample(points, count);
