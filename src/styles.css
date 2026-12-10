@@ -32,6 +32,13 @@ body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+/* 첫 그림을 불러오기 전에는 캔버스를 감춰, 빈 카드 위에 실만 먼저 보이지 않게 한다. */
+#stage.ready {
+  opacity: 1;
 }
 
 #stage.editing {

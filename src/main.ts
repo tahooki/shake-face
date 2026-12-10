@@ -509,7 +509,11 @@ updateLayout();
 // 처음 잰 크기가 남으면 펜던트가 늘어나 흐린 타원이 되므로, 창 대신 캔버스 크기를 직접 지켜본다.
 new ResizeObserver(updateLayout).observe(canvas);
 // 처음 연 주소가 깨졌으면 화면과 어긋나므로 맞는 주소로 바로 고친다. 열 때도 주소에 지금 상태를 적는다.
-void showStartImage().then(() => syncUrl());
+// 첫 그림을 띄운 뒤에 캔버스를 보여 준다. 그림을 불러오는 동안 빈 카드 위에 실만 먼저 보이지 않게
+// 그림, 펜던트, 실을 한 번에 보여 준다. 그림을 못 불러와도 빈 카드 위에서 실을 흔들 수 있게 보여 준다.
+void showStartImage()
+  .then(() => syncUrl())
+  .finally(() => canvas.classList.add("ready"));
 
 startOverButton.addEventListener("click", () => void resetAll());
 

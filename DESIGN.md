@@ -253,6 +253,8 @@ iOS Safari 시뮬레이터에서는 32만 자 링크를 열어 편집을 열고,
 
 캔버스는 `devicePixelRatio` 에 맞춰 크기를 잡아 레티나 화면에서도 선명하게 그린다. 크기는 창 `resize` 이벤트 대신 `ResizeObserver` 로 캔버스 자체를 지켜보고 다시 잡는다. iOS·macOS Safari에서 긴 링크를 열 때 캔버스를 기본 크기(300×150)로 잰 뒤 창 이벤트 없이 화면 크기로 늘어나, 펜던트가 세로로 긴 흐린 타원으로 보인 적이 있다.
 
+처음 열 때는 첫 그림(기본 그림, 저장한 그림, 링크의 그림)을 불러온 뒤에 캔버스를 0.25초 동안 서서히 보여 준다. 그전에는 그림을 불러오는 동안 빈 카드 위에 실만 먼저 보였다. 그림을 못 불러와도 빈 카드 위에서 실을 흔들 수 있게 캔버스를 보여 준다. 아래 버튼과 안내는 처음부터 보인다.
+
 ## 이미지와 GIF 저장
 
 - 흔들기 화면의 카메라 버튼(Save image)을 누르면 지금 펜던트를 1080×1080px PNG로 그려 저장 창을 띄운다. 파일 이름은 `shake-face.png` 이고, 기본 그림으로 만들면 약 1.4MB다. 원 안 그림은 화면 크기에 맞춰 만든 것을 쓰므로 화면 배율이 1인 모니터에서는 조금 흐릴 수 있다.
@@ -294,7 +296,7 @@ iOS Safari 시뮬레이터에서는 32만 자 링크를 열어 편집을 열고,
 ## 배포
 
 - 코드는 GitHub 공개 저장소 `tahooki/shake-face` 에 둔다. 옛 이름 `tahooki/wobble-face` 주소는 GitHub가 새 저장소로 보낸다.
-- Vercel 프로젝트 `shake-face`(팀 `tahookis-projects`)가 `npm run build` 결과인 `dist` 를 올린다. Vercel CLI(`vercel deploy --prod`)로 배포하고, Git 푸시로는 배포하지 않는다.
+- Vercel 프로젝트 `shake-face`(팀 `tahookis-projects`)가 `npm run build` 결과인 `dist` 를 올린다. 프로젝트가 GitHub 저장소 `tahooki/shake-face` 와 연결돼 있어 `main` 에 푸시하면 운영 배포가 된다. Vercel CLI(`vercel deploy --prod`)로도 배포할 수 있다.
 - 사용자 주소는 `https://tahooki.com/games/shake-face/` 다. 대표 사이트 `tahooki` 저장소의 `src/lib/games.ts` 에 이 게임을 등록했고, 대표 프로젝트의 운영 환경 변수 `SHAKE_FACE_ORIGIN=https://shake-face.tahooki.com` 으로 `/games/shake-face/` 아래 요청을 이 프로젝트로 넘긴다. 주소창은 tahooki.com에 머문다.
 - 대표 사이트 `next.config.ts` 의 `redirects()` 가 옛 주소 `/games/wobble-face/` 아래 요청을 `/games/shake-face/` 로 영구 이동(308)시킨다.
 - `vercel.json` 은 `/games/shake-face/` 아래 요청을 빌드 결과의 같은 파일로 연결하고, `/` 와 끝 슬래시 없는 주소는 `/games/shake-face/` 로 보낸다. 빌드는 상대 경로(`base: "./"`)라 어느 주소에서 열어도 같은 파일을 읽는다.
