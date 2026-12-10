@@ -5,18 +5,21 @@ import type { EncodeRequest, EncodeResult } from "./shareEncoder";
 const LINK_PREFIX = "#v2.";
 /** 실 모양을 담기 전 형식. 예전에 보낸 링크를 계속 열 수 있게 읽기만 한다. */
 const LINK_PREFIX_V1 = "#v1.";
-/** 실 모양 점의 x·y 를 담는 1바이트 범위와 정밀도. 0~254 가 케이스 반지름의 -1~1 이고, 255 는 모양 끝이다. */
+/** 형식 2 링크에서 실 모양 점의 x·y 를 담던 1바이트 범위와 정밀도. 0~254 가 케이스 반지름의 -1~1 이다. */
 const SHAPE_CENTER = 127;
 const SHAPE_STEP = 2 / 254;
-/** 실 모양을 담은 링크임을 알리는 값. 이 자리에 있던 예전 그림 종류(0, 1)와 겹치지 않는다. */
-const SHAPE_VERSION = 2;
-/** 실 모양 점의 최소 거리. 링크가 지나치게 길어지지 않게 촘촘한 점을 줄인다. */
-const SHAPE_MIN_GAP = 0.03;
 /**
- * 점 수의 상한. 점마다 2바이트이고 주소 한도가 넉넉하려면 100개 안팎이어야 한다.
- * 남긴 점이 상한보다 많으면 실 모양을 알아볼 만큼만 고른다.
+ * 실 모양을 담은 링크의 형식 번호. 이 자리에 있던 예전 그림 종류(0, 1)와 겹치지 않는다.
+ * 형식 2는 점을 0.03 간격으로 줄이고 좌표를 1바이트로 담아서, 매끈하게 다듬은 실이 링크로 열면 구불구불해졌다.
+ * 형식 3은 실의 점을 모두 담고 좌표를 2바이트로 담는다. 형식 2 링크는 읽기만 한다.
  */
-const SHAPE_MAX = 99;
+const SHAPE_VERSION = 3;
+const SHAPE_VERSION_COARSE = 2;
+/**
+ * 점 수의 상한. 점 수를 1바이트에 적고 255 는 모양이 없다는 뜻이라 254개까지 담는다.
+ * 가장 가는 실(0.01)을 가장 길게(2.5) 해도 점이 251개라 실의 점이 모두 들어간다. 점마다 4바이트다.
+ */
+const SHAPE_MAX = 254;
 /** 점 수가 이 값이면 실 모양을 담지 않은 링크다. */
 const SHAPE_NONE = 255;
 /**
@@ -189,12 +192,14 @@ export function readShareLink(hash: string): SharedPendant | null {
   const legacy = hash.startsWith(LINK_PREFIX_V1);
   const shapeCount = legacy ? SHAPE_NONE : view.getUint8(SHAPE_COUNT_OFFSET);
   const imageKind = legacy ? view.getUint8(VERSION_OFFSET) : view.getUint8(IMAGE_KIND_OFFSET);
-  if (!legacy && view.getUint8(VERSION_OFFSET) !== SHAPE_VERSION) throw new Error("Unknown link version.");
-  const shapeSize = shapeCount === SHAPE_NONE ? 0 : shapeCount * 2;
+  const version = view.getUint8(VERSION_OFFSET);
+  if (!legacy && version !== SHAPE_VERSION && version !== SHAPE_VERSION_COARSE) throw new Error("Unknown link version.");
+  const pointSize = version === SHAPE_VERSION ? 4 : 2;
+  const shapeSize = shapeCount === SHAPE_NONE ? 0 : shapeCount * pointSize;
   // 예전 링크는 머리 크기가 다르므로 그 뒤에 점이 올 수 없다.
   if (bytes.length < (legacy ? HEADER_SIZE_V1 : HEADER_SIZE) + shapeSize) throw new Error("The link is cut off.");
   const headerSize = legacy ? HEADER_SIZE_V1 : HEADER_SIZE;
-  const shape = shapeSize === 0 ? null : decodeShape(bytes, headerSize);
+  const shape = shapeSize === 0 ? null : decodeShape(view, headerSize, shapeCount, version);
   const imageStart = headerSize + shapeSize;
   const image = bytes.subarray(imageStart);
   if (imageKind === 0 && bytes.length === imageStart) return { settings, image: null, shape };
@@ -287,8 +292,8 @@ function encodeHeader(settings: Settings, shape: Vec2[], imageKind: number): Uin
   const { start, end, length, thickness } = settings.thread;
   const { x, y, scale } = settings.image;
   const values = [start.x, start.y, end.x, end.y, length, thickness, x, y, scale];
-  const points = thinShape(shape);
-  const bytes = new Uint8Array(HEADER_SIZE + points.length * 2);
+  const points = shapePoints(shape);
+  const bytes = new Uint8Array(HEADER_SIZE + points.length * 4);
   const view = new DataView(bytes.buffer);
   values.forEach((value, i) => {
     const [min, max] = RANGES[i];
@@ -297,44 +302,40 @@ function encodeHeader(settings: Settings, shape: Vec2[], imageKind: number): Uin
   });
   view.setUint8(VERSION_OFFSET, SHAPE_VERSION);
   view.setUint8(SHAPE_COUNT_OFFSET, points.length === 0 ? SHAPE_NONE : points.length);
+  // 실은 케이스 안에 있어 좌표가 -1~1 사이다.
   points.forEach((point, i) => {
-    view.setUint8(HEADER_SIZE + i * 2, Math.round(SHAPE_CENTER + point.x / SHAPE_STEP));
-    view.setUint8(HEADER_SIZE + i * 2 + 1, Math.round(SHAPE_CENTER + point.y / SHAPE_STEP));
+    view.setUint16(HEADER_SIZE + i * 4, Math.round(((point.x + 1) / 2) * 0xffff));
+    view.setUint16(HEADER_SIZE + i * 4 + 2, Math.round(((point.y + 1) / 2) * 0xffff));
   });
   view.setUint8(IMAGE_KIND_OFFSET, imageKind);
   return bytes;
 }
 
 /**
- * 실 모양에서 적을 점을 고른다. 촘촘한 점은 SHAPE_MIN_GAP 보다 가까운 것을 건너뛰어 링크를 짧게 한다.
- * 양 끝 고정점은 늘 담는다. 남긴 점이 상한보다 많아도 실 모양을 알아볼 만큼만 남긴다.
+ * 링크에 적을 실 모양 점. 보통은 실의 점을 모두 적는다.
+ * 저장해 둔 값이 이상해 점이 상한보다 많으면 양 끝 고정점을 넣어 고른 간격으로 상한만큼 고른다.
  */
-function thinShape(shape: Vec2[]): Vec2[] {
-  if (shape.length < 2) return [];
-  const picked = [shape[0]];
-  for (const point of shape.slice(1, -1)) {
-    const last = picked[picked.length - 1];
-    if (Math.hypot(point.x - last.x, point.y - last.y) >= SHAPE_MIN_GAP) picked.push(point);
-  }
-  picked.push(shape[shape.length - 1]);
-  if (picked.length <= SHAPE_MAX + 1) return picked;
-  // 고정 간격으로 고른다. 양 끝은 따로 담아 둔다.
-  const body = picked.slice(1, -1);
-  const kept: Vec2[] = [];
-  for (let i = 0; i < SHAPE_MAX; i++) kept.push(body[Math.round((i * (body.length - 1)) / (SHAPE_MAX - 1))]);
-  return [picked[0], ...kept, picked[picked.length - 1]];
+function shapePoints(shape: Vec2[]): Vec2[] {
+  if (shape.length <= SHAPE_MAX) return shape;
+  return Array.from({ length: SHAPE_MAX }, (_, i) => shape[Math.round((i * (shape.length - 1)) / (SHAPE_MAX - 1))]);
 }
 
-/** 링크에 담은 실 모양 점을 읽는다. */
-function decodeShape(bytes: Uint8Array, offset: number): Vec2[] {
-  const count = bytes[SHAPE_COUNT_OFFSET];
-  if (count < 2 || count > SHAPE_MAX + 1) throw new Error("The thread shape is broken.");
+/** 링크에 담은 실 모양 점을 읽는다. 형식 3은 좌표가 2바이트, 형식 2는 1바이트다. */
+function decodeShape(view: DataView, offset: number, count: number, version: number): Vec2[] {
+  if (count < 2 || count > SHAPE_MAX) throw new Error("The thread shape is broken.");
   const points: Vec2[] = [];
   for (let i = 0; i < count; i++) {
-    points.push({
-      x: (bytes[offset + i * 2] - SHAPE_CENTER) * SHAPE_STEP,
-      y: (bytes[offset + i * 2 + 1] - SHAPE_CENTER) * SHAPE_STEP,
-    });
+    points.push(
+      version === SHAPE_VERSION
+        ? {
+            x: (view.getUint16(offset + i * 4) / 0xffff) * 2 - 1,
+            y: (view.getUint16(offset + i * 4 + 2) / 0xffff) * 2 - 1,
+          }
+        : {
+            x: (view.getUint8(offset + i * 2) - SHAPE_CENTER) * SHAPE_STEP,
+            y: (view.getUint8(offset + i * 2 + 1) - SHAPE_CENTER) * SHAPE_STEP,
+          },
+    );
   }
   return points;
 }

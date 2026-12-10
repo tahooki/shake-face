@@ -40,9 +40,27 @@ const MIN_SLACK = 1.05;
  * 지금 기본 고정점(사이 0.49)에서는 펜던트 크기 셋에서 40번씩 흔들어 길이 2.0에서 120번 중 1번 가로질렀고 1.5와 2.5에서는 없었다.
  */
 const MAX_LENGTH = 2.5;
+/** 편집할 때 지금 실 모양에서 조절점을 고르는 허용 오차. 고정점과 조절점을 차례로 이은 꺾인 선이 실에서 이만큼까지 벗어날 수 있다. */
+const CONTROL_TOLERANCE = 0.02;
+/** 조절점끼리, 조절점과 끝 고정점 사이의 최소 거리. 손가락으로 하나씩 잡을 수 있게 떨어뜨린다. */
+const CONTROL_MIN_GAP = 0.08;
+/** 길이 슬라이더로 실을 늘일 때 실을 두 고정점을 잇는 선에서 떨어뜨리는 최대 배수 */
+const MAX_STRETCH = 64;
+/** 길이 슬라이더로 실을 늘이거나 줄일 배수를 찾는 이분법 반복 횟수 */
+const STRETCH_ITERATIONS = 20;
 
 /** 실의 위쪽 고정점(start)과 아래쪽 고정점(end) */
 export type ThreadEnd = "start" | "end";
+
+/** 편집할 때 끌고 있는 손잡이. 잡은 순간의 실 모양과 손잡이 자리를 같이 둔다. */
+type Grab = {
+  handle: number;
+  points: Vec2[];
+  /** 손잡이의 점 번호 */
+  handles: number[];
+  /** 잡은 순간 실이 제 몸을 가로지른 곳의 수. 끌어서 이보다 늘어나는 자리로는 옮기지 않는다. */
+  crossings: number;
+};
 
 /**
  * 처음 놓을 얼굴 옆선 모양. u 는 두 고정점을 잇는 선 위의 위치로 위 고정점이 0, 아래 고정점이 1이다. v 는 두 고정점을 잇는 선에서 바깥쪽으로 나온 정도이고 음수면 안쪽이다.
@@ -80,6 +98,7 @@ const PROFILE_TEMPLATE: Array<[u: number, v: number]> = [
  * 양 끝이 고정된 실. 실을 굵기만큼 간격을 둔 점들로 나눠 위치 기반 Verlet 적분으로 계산한다.
  * 점 간격을 굵기와 같게 두면 실의 다른 부분이 점 사이로 빠져나가지 못한다.
  * 좌표는 펜던트 좌표계이므로 펜던트가 움직여도 고정점은 그림의 같은 자리에 있다.
+ * 편집할 때는 양 끝 고정점과 실 위의 조절점을 손잡이로 끈다. 손잡이를 끌면 양옆 손잡이까지의 실이 따라 휜다.
  */
 export class Thread {
   xs = new Float64Array(0);
@@ -106,19 +125,34 @@ export class Thread {
   private lastDt = 1;
   private readonly start: Vec2;
   private readonly end: Vec2;
-  /** 두 고정점을 잇는 선에서 얼굴 바깥쪽을 가리키는 단위 벡터. 처음 옆선 모양을 이쪽으로 내민다. */
-  private outward: Vec2;
   private length: number;
+  /** 편집할 때 실 위에 보여 주는 조절점의 점 번호. 아직 고르지 않았거나 흔들어서 실 모양이 바뀌었으면 null 이다. */
+  private controls: number[] | null = null;
+  /** 끌고 있는 손잡이. 끄는 내내 잡은 순간의 모양에서 계산하므로 손을 제자리로 되돌리면 실 모양도 돌아온다. */
+  private grabbed: Grab | null = null;
   /** 실 굵기. 점 간격, 실끼리 떨어질 거리, 꺾일 수 있는 정도가 모두 굵기에서 나온다. */
   thickness: number;
 
-  constructor(start: Vec2, end: Vec2, length: number, thickness: number) {
+  /**
+   * shape 를 주면 그 모양으로 놓는다. 링크에 담긴 실 모양이 그렇다.
+   * 주지 않으면 두 고정점 사이에 처음 옆선 모양을 길이에 맞춰 놓는다.
+   */
+  constructor(start: Vec2, end: Vec2, length: number, thickness: number, shape?: Vec2[]) {
     this.start = { ...start };
     this.end = { ...end };
-    this.outward = outwardNormal(start, end);
     this.thickness = thickness;
-    this.length = this.fitLength(length);
-    this.reset();
+    if (shape && shape.length >= 3) {
+      // 받은 모양은 받은 길이 그대로 놓는다. 처음 옆선 모양이 원 안에 들어가는 길이와는 상관이 없다.
+      this.length = Math.min(Math.max(length, this.minLength()), MAX_LENGTH);
+      this.layOut(shape);
+      return;
+    }
+    // 원 밖으로 나가는 옆선을 테두리로 밀어 넣으면 실이 제 몸을 가로지른 채 시작해 다시 풀리지 않으므로,
+    // 옆선이 원 안에 들어가는 길이까지만 쓴다.
+    const outward = outwardNormal(start, end);
+    const longest = Math.min(MAX_LENGTH, longestProfile(start, end, outward, this.rimLimit()));
+    this.length = Math.min(Math.max(length, this.minLength()), longest);
+    this.layOut(profilePoints(start, end, outward, this.length, this.rimLimit()));
   }
 
   get count(): number {
@@ -129,62 +163,104 @@ export class Thread {
     return this.length;
   }
 
-  /** 실을 처음 얼굴 옆선 모양으로 되돌린다. */
-  reset(): void {
-    this.layOut(profilePoints(this.start, this.end, this.outward, this.length, this.rimLimit()));
-  }
-
   endPoint(which: ThreadEnd): Vec2 {
     return { ...this[which] };
   }
 
   /**
-   * 한쪽 고정점을 target 쪽으로 옮기고, 실제로 옮긴 자리를 돌려준다.
-   * 고정점은 케이스 안에 두고, 다른 고정점과의 거리가 실 길이를 넘거나 너무 가까워지지 않게 막는다.
-   * 실 길이는 그대로 두므로, 이 길이의 옆선 모양이 원 안에 들어가지 않는 자리로는 옮기지 않는다.
-   * 옮긴 뒤에는 실을 새 고정점 사이의 처음 옆선 모양으로 다시 놓아, 어디로 옮겨도 모양을 알아보기 쉽게 한다.
+   * 편집 손잡이의 자리. 0번은 위 고정점, 마지막은 아래 고정점이고 그 사이는 실을 따라 놓인 조절점이다.
+   * 조절점은 처음 부를 때 지금 실 모양에서 고른다(pickControls 참고). 흔든 뒤에 부르면 바뀐 모양에서 다시 고른다.
    */
-  moveEnd(which: ThreadEnd, target: Vec2): Vec2 {
-    const moved = this[which];
-    const other = which === "start" ? this.end : this.start;
-    const rimScale = Math.min(1, this.rimLimit() / Math.hypot(target.x, target.y));
-    const insideX = target.x * rimScale;
-    const insideY = target.y * rimScale;
-    const gap = Math.hypot(insideX - other.x, insideY - other.y);
-    if (gap < MIN_END_GAP) return { ...moved };
+  handles(): Vec2[] {
+    return this.handleIndices().map((index) => ({ x: this.xs[index], y: this.ys[index] }));
+  }
 
-    // 다른 고정점 쪽으로 당겨 거리를 줄이므로 원 안에 있던 점은 계속 원 안에 있다.
-    const spanScale = Math.min(1, this.length / MIN_SLACK / gap);
-    const candidate = { x: other.x + (insideX - other.x) * spanScale, y: other.y + (insideY - other.y) * spanScale };
-    const start = which === "start" ? candidate : other;
-    const end = which === "end" ? candidate : other;
-    const outward = outwardNormal(start, end);
-    if (longestProfile(start, end, outward, this.rimLimit()) < this.length) return { ...moved };
-
-    moved.x = candidate.x;
-    moved.y = candidate.y;
-    this.outward = outward;
-    this.reset();
-    return { ...moved };
+  /** 손잡이 하나를 잡는다. 놓을 때까지 dragTo 로 옮긴다. */
+  grab(handle: number): void {
+    const points = this.currentPoints();
+    this.grabbed = { handle, points, handles: this.handleIndices(), crossings: countCrossings(points) };
   }
 
   /**
-   * 길이가 바뀌면 처음 옆선 모양을 새 길이로 다시 놓는다. 지금 모양을 그대로 늘리면 실이 구불구불하게 접힌다.
+   * 잡은 손잡이를 target 쪽으로 옮긴다. 실은 양옆 손잡이까지 따라 휘고(bendWeights 참고) 실 길이는 휜 실의 길이가 된다.
+   * 손잡이는 케이스 안에 두고, 두 고정점은 MIN_END_GAP 보다 가까워지지 않게 한다.
+   * 실이 너무 팽팽해지거나 MAX_LENGTH 보다 길어지거나 제 몸을 새로 가로지르는 자리로는 옮기지 않는다.
+   * 가로지른 채 놓은 실은 흔들어도 다시 풀리지 않는다.
+   */
+  dragTo(target: Vec2): void {
+    if (!this.grabbed) return;
+    const { handle, points, handles, crossings } = this.grabbed;
+    const rim = this.rimLimit();
+    const from = points[handles[handle]];
+    const moved = insideCircle(target, rim);
+    const shift = { x: moved.x - from.x, y: moved.y - from.y };
+    const weights = bendWeights(points, handles, handle);
+    // 따라 움직이지 않는 점은 그대로 둔다. 잡지 않은 고정점은 테두리 가까이 있어도 그 자리에 있어야 한다.
+    const bent = points.map((point, i) =>
+      weights[i] === 0 ? point : insideCircle({ x: point.x + shift.x * weights[i], y: point.y + shift.y * weights[i] }, rim),
+    );
+    const start = bent[0];
+    const end = bent[bent.length - 1];
+    const span = Math.hypot(end.x - start.x, end.y - start.y);
+    const length = polylineLength(bent);
+    if (span < MIN_END_GAP || length < span * MIN_SLACK || length > MAX_LENGTH) return;
+    if (countCrossings(bent) > crossings) return;
+    Object.assign(this.start, start);
+    Object.assign(this.end, end);
+    this.length = length;
+    this.place(bent, handles);
+  }
+
+  /** 잡은 손잡이를 놓는다. */
+  release(): void {
+    this.grabbed = null;
+  }
+
+  /**
+   * 실에서 at 에 가장 가까운 점에 조절점을 더하고 그 손잡이 번호를 돌려준다. 그 점이 이미 손잡이면 그 번호를 돌려준다.
+   * 실 위의 점에 더하므로 실 모양은 그대로다.
+   */
+  addHandle(at: Vec2): number {
+    const controls = this.pickedControls();
+    // 양 끝 점은 고정점이라 조절점으로 쓰지 않는다.
+    const index = Math.min(this.count - 2, Math.max(1, nearestIndex(this.currentPoints(), at)));
+    const handles = this.handleIndices();
+    const handle = handles.findIndex((handleIndex) => handleIndex >= index);
+    if (handles[handle] !== index) controls.splice(handle - 1, 0, index);
+    return handle;
+  }
+
+  /**
+   * 조절점 하나를 지운다. 실 모양은 그대로고, 그 뒤로는 양옆 손잡이를 끌 때 실이 더 길게 따라 휜다.
+   * 양 끝 고정점은 지우지 않고 false 를 돌려준다.
+   */
+  removeHandle(handle: number): boolean {
+    const controls = this.pickedControls();
+    if (handle < 1 || handle > controls.length) return false;
+    controls.splice(handle - 1, 1);
+    return true;
+  }
+
+  /**
+   * 길이가 바뀌면 지금 모양을 두 고정점을 잇는 선에서 수직으로 늘이거나 줄여 그 길이에 맞춘다(stretchTo 참고).
    * 굵기만 바뀌면 지금 모양을 따라 점을 다시 놓는다.
    */
   update(length: number, thickness: number): void {
     const thicknessChanged = thickness !== this.thickness;
-    // 굵을수록 실 중심선이 갈 수 있는 원이 작아지므로 굵기를 먼저 바꾼 뒤 길이를 맞춘다.
+    // 굵을수록 실 중심선이 갈 수 있는 원이 작아지므로 굵기를 먼저 바꾼다.
     this.thickness = thickness;
-    const nextLength = this.fitLength(length);
-    const lengthChanged = nextLength !== this.length;
-    this.length = nextLength;
-    if (lengthChanged) this.reset();
-    else if (thicknessChanged) this.layOut(this.currentPoints());
+    const nextLength = Math.min(Math.max(length, this.minLength()), MAX_LENGTH);
+    if (nextLength !== this.length) this.stretchTo(nextLength);
+    else if (thicknessChanged) this.place(this.currentPoints(), this.handleIndices());
   }
 
   minLength(): number {
     return Math.hypot(this.end.x - this.start.x, this.end.y - this.start.y) * MIN_SLACK;
+  }
+
+  /** 실 길이의 상한. 지금 모양을 원 안에서 늘일 수 있는 길이는 이보다 짧을 수 있고, 그때는 늘일 수 있는 데까지만 늘인다. */
+  maxLength(): number {
+    return MAX_LENGTH;
   }
 
   /** 지금 실 모양의 점들. 주소와 공유 링크에 실 모양을 담을 때 쓴다. */
@@ -192,23 +268,83 @@ export class Thread {
     return this.currentPoints();
   }
 
-  /** 저장해 둔 점들을 그대로 실 모양으로 놓는다. 점 개수는 지금 길이와 굵기에 맞춰 다시 고른다. */
-  setShape(points: Vec2[]): void {
-    if (points.length < 3) return;
-    this.layOut(points);
+  /** point 에서 실까지의 거리. 실 점 사이가 굵기만큼이라 가장 가까운 실 점까지 잰다. */
+  distanceTo(point: Vec2): number {
+    let nearest = Infinity;
+    for (let i = 0; i < this.count; i++) {
+      nearest = Math.min(nearest, Math.hypot(this.xs[i] - point.x, this.ys[i] - point.y));
+    }
+    return nearest;
   }
 
-  /** 실이 두 고정점 사이에 얼굴 옆선 모양으로 원 안에 놓일 수 있는 가장 긴 길이 */
-  maxLength(): number {
-    return Math.min(MAX_LENGTH, longestProfile(this.start, this.end, this.outward, this.rimLimit()));
+  /** 조절점의 점 번호. 처음 부를 때 지금 실 모양에서 고른다. */
+  private pickedControls(): number[] {
+    this.controls ??= pickControls(this.currentPoints());
+    return this.controls;
+  }
+
+  /** 손잡이의 점 번호. 양 끝 고정점과 그 사이 조절점이다. */
+  private handleIndices(): number[] {
+    return [0, ...this.pickedControls(), this.count - 1];
   }
 
   /**
-   * 길이를 지금 고정점에 맞는 범위로 맞춘다. 고정점이 테두리에 붙어 있어 두 범위가 어긋나면 원 안에 놓이는 쪽을 따른다.
-   * 원 밖으로 나가는 모양을 테두리로 밀어 넣으면 실이 제 몸을 가로지른 채 시작해 다시 풀리지 않는다.
+   * points 를 따라 실을 놓는다. points 의 handles 번째 점에 있던 조절점은 실을 따라 같은 비율 자리의 새 점으로 옮긴다.
+   * 실이 줄어 두 조절점이 한 점에 모이면 하나만 남긴다.
    */
-  private fitLength(length: number): number {
-    return Math.min(Math.max(length, this.minLength()), this.maxLength());
+  private place(points: Vec2[], handles: number[]): void {
+    const along = cumulativeLengths(points);
+    const total = along[along.length - 1];
+    this.layOut(points);
+    const last = this.count - 1;
+    const controls: number[] = [];
+    for (const index of handles.slice(1, -1)) {
+      const placed = Math.round((along[index] / total) * last);
+      if (placed > (controls[controls.length - 1] ?? 0) && placed < last) controls.push(placed);
+    }
+    this.controls = controls;
+  }
+
+  /**
+   * 실 점마다 두 고정점을 잇는 선에서 떨어진 거리를 k 배 해 실 길이를 target 에 맞춘다. k = 1 이 지금 모양이다.
+   * k 가 클수록 실이 길어지므로 이분법으로 찾는다. 늘일 때는 target 을 넘지 않는 가장 큰 k 를,
+   * 줄일 때는 target 보다 짧아지지 않는 가장 작은 k 를 쓴다. 실이 제 몸을 새로 가로지르면 그 앞에서 멈춘다.
+   */
+  private stretchTo(target: number): void {
+    const { start, end } = this;
+    const points = this.currentPoints();
+    const crossings = countCrossings(points);
+    const rim = this.rimLimit();
+    const span = Math.hypot(end.x - start.x, end.y - start.y);
+    const along = { x: (end.x - start.x) / span, y: (end.y - start.y) / span };
+    const scaled = (k: number): Vec2[] =>
+      points.map((point, i) => {
+        // 고정점은 테두리 가까이 있어도 그 자리에 둔다.
+        if (i === 0 || i === points.length - 1) return point;
+        const u = (point.x - start.x) * along.x + (point.y - start.y) * along.y;
+        const v = (point.y - start.y) * along.x - (point.x - start.x) * along.y;
+        return insideCircle({ x: start.x + along.x * u - along.y * v * k, y: start.y + along.y * u + along.x * v * k }, rim);
+      });
+    const growing = target > this.length;
+    const keeps = (k: number): boolean => {
+      const line = scaled(k);
+      const length = polylineLength(line);
+      return (growing ? length <= target : length >= target) && countCrossings(line) <= crossings;
+    };
+    let kept = 1;
+    let passed = growing ? 2 : 0;
+    while (growing && passed < MAX_STRETCH && keeps(passed)) {
+      kept = passed;
+      passed *= 2;
+    }
+    for (let i = 0; i < STRETCH_ITERATIONS; i++) {
+      const middle = (kept + passed) / 2;
+      if (keeps(middle)) kept = middle;
+      else passed = middle;
+    }
+    const stretched = scaled(kept);
+    this.length = polylineLength(stretched);
+    this.place(stretched, this.handleIndices());
   }
 
   step(dt: number, motion: FrameMotion): void {
@@ -219,6 +355,8 @@ export class Thread {
     for (let i = 0; i < substeps; i++) {
       this.integrate(dt / substeps, motion);
     }
+    // 실이 움직였으면 모양이 바뀌었으므로 다음에 편집할 때 조절점을 다시 고른다.
+    if (this.fastestSpeed > 0) this.controls = null;
   }
 
   private integrate(dt: number, motion: FrameMotion): void {
@@ -519,12 +657,113 @@ function polylineLength(points: Vec2[]): number {
   return total;
 }
 
+/** 선의 첫 점에서 각 점까지 선을 따라 잰 길이 */
+function cumulativeLengths(points: Vec2[]): number[] {
+  const lengths = [0];
+  for (let i = 1; i < points.length; i++) {
+    lengths.push(lengths[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  }
+  return lengths;
+}
+
+/** point 가 반지름 rim 인 원 밖에 있으면 원 위로 당긴다. */
+function insideCircle(point: Vec2, rim: number): Vec2 {
+  const scale = Math.min(1, rim / Math.hypot(point.x, point.y));
+  return { x: point.x * scale, y: point.y * scale };
+}
+
+/**
+ * handle 번째 손잡이를 옮길 때 점마다 따라 움직이는 비율. 손잡이에서 1이고, 실을 따라 양옆 손잡이로 갈수록 줄어 거기서 0이 된다.
+ * smoothstep 으로 줄여서 손잡이 자리와 양옆 손잡이 자리에서 실이 꺾이지 않는다. 고정점 손잡이는 실 쪽으로만 줄어든다.
+ */
+function bendWeights(points: Vec2[], handles: number[], handle: number): number[] {
+  const along = cumulativeLengths(points);
+  const center = along[handles[handle]];
+  const before = along[handles[Math.max(0, handle - 1)]];
+  const after = along[handles[Math.min(handles.length - 1, handle + 1)]];
+  return along.map((distance) => {
+    // 옆 손잡이가 같은 자리에 있어도 0으로 나누지 않게 아주 작은 값을 둔다.
+    const reach = Math.max(distance < center ? center - before : after - center, 1e-9);
+    const t = Math.max(0, 1 - Math.abs(distance - center) / reach);
+    return t * t * (3 - 2 * t);
+  });
+}
+
+/** 선의 이웃하지 않은 두 마디가 서로 가로지르는 곳의 수 */
+function countCrossings(points: Vec2[]): number {
+  let crossings = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    for (let j = i + 2; j < points.length - 1; j++) {
+      if (segmentsCross(points[i], points[i + 1], points[j], points[j + 1])) crossings++;
+    }
+  }
+  return crossings;
+}
+
+/** 선분 ab 와 cd 가 서로 가로지르는지. 끝이 닿기만 하는 것은 가로지른 것으로 보지 않는다. */
+function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const side = (p: Vec2, q: Vec2, r: Vec2): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return side(c, d, a) * side(c, d, b) < 0 && side(a, b, c) * side(a, b, d) < 0;
+}
+
+/**
+ * 실 모양에서 조절점을 고르고 그 점 번호를 돌려준다. 선을 줄이는 Douglas–Peucker 방식으로 휜 곳의 점을 남기고,
+ * 손가락으로 하나씩 잡을 수 있게 앞 조절점이나 고정점에 CONTROL_MIN_GAP 보다 가까운 점은 뺀다.
+ */
+function pickControls(points: Vec2[]): number[] {
+  const last = points.length - 1;
+  const picked: number[] = [];
+  const simplify = (from: number, to: number): void => {
+    let farthest = -1;
+    let distance = CONTROL_TOLERANCE;
+    for (let i = from + 1; i < to; i++) {
+      const gap = distanceToSegment(points[i], points[from], points[to]);
+      if (gap > distance) {
+        distance = gap;
+        farthest = i;
+      }
+    }
+    if (farthest < 0) return;
+    picked.push(farthest);
+    simplify(from, farthest);
+    simplify(farthest, to);
+  };
+  simplify(0, last);
+
+  const controls: number[] = [];
+  let previous = points[0];
+  for (const index of picked.sort((a, b) => a - b)) {
+    const point = points[index];
+    const nearPrevious = Math.hypot(point.x - previous.x, point.y - previous.y) < CONTROL_MIN_GAP;
+    const nearEnd = Math.hypot(point.x - points[last].x, point.y - points[last].y) < CONTROL_MIN_GAP;
+    if (nearPrevious || nearEnd) continue;
+    controls.push(index);
+    previous = point;
+  }
+  return controls;
+}
+
+function distanceToSegment(point: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared === 0 ? 0 : Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared));
+  return Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t));
+}
+
+/** points 에서 at 에 가장 가까운 점의 번호 */
+function nearestIndex(points: Vec2[], at: Vec2): number {
+  let nearest = 0;
+  for (let i = 1; i < points.length; i++) {
+    const distance = Math.hypot(points[i].x - at.x, points[i].y - at.y);
+    if (distance < Math.hypot(points[nearest].x - at.x, points[nearest].y - at.y)) nearest = i;
+  }
+  return nearest;
+}
+
 /** 선을 따라 길이 비율이 같은 count 개의 점을 고른다. */
 function resample(points: Vec2[], count: number): Vec2[] {
-  const cumulative = [0];
-  for (let i = 1; i < points.length; i++) {
-    cumulative.push(cumulative[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
-  }
+  const cumulative = cumulativeLengths(points);
   const total = cumulative[cumulative.length - 1];
   const result: Vec2[] = [];
   let segment = 1;

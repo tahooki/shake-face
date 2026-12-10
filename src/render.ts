@@ -1,6 +1,6 @@
 import type { ImageFrame, Vec2 } from "./config";
 import type { Pendant } from "./pendant";
-import type { Thread, ThreadEnd } from "./thread";
+import type { Thread } from "./thread";
 
 /** 그림이 원을 다 덮지 못할 때 보이는 바탕색. 기본 그림의 바탕색과 같아서 기본 그림을 옮기거나 줄여도 경계가 보이지 않는다. */
 const CARD_FALLBACK = "#ffffff";
@@ -8,14 +8,18 @@ const CARD_FALLBACK = "#ffffff";
 const THREAD_COLOR = "#0b0a09";
 /** 펜던트 고리 중심 (펜던트 좌표계) */
 const LOOP_CENTER_Y = -1.115;
-/** 편집 모드 손잡이 크기(화면 px). 손가락으로 잡기 쉽도록 잡히는 범위는 그린 원보다 넓게 둔다. */
+/** 편집 모드 고정점 손잡이 크기(화면 px). 손가락으로 잡기 쉽도록 잡히는 범위는 그린 원보다 넓게 둔다. */
 const HANDLE_RADIUS_PX = 9;
 const HANDLE_ACTIVE_RADIUS_PX = 12;
 const HANDLE_REACH_PX = 26;
+/** 실 위 조절점 크기(화면 px). 고정점 손잡이와 구별되게 작게 그린다. 잡히는 범위는 고정점과 같다. */
+const CONTROL_RADIUS_PX = 5;
+const CONTROL_ACTIVE_RADIUS_PX = 8;
+/** 손잡이 밖에서 실 가장자리로부터 이만큼 안을 누르면 그 자리에 조절점을 더해 끈다(화면 px). */
+const THREAD_REACH_PX = 12;
 const HANDLE_COLOR = "#2f2b26";
 /** 손잡이 불투명도. 손잡이 밑의 실 끝이 비쳐 보여 고정점의 정확한 자리를 알 수 있게 한다. */
 const HANDLE_OPACITY = 0.5;
-const THREAD_ENDS: ThreadEnd[] = ["start", "end"];
 /** GIF 정사각형의 반변 (펜던트 반지름 단위). 고리와 아래로 진 그림자까지 들어간다. */
 const CAPTURE_HALF = 1.5;
 /** GIF 영역 가운데를 펜던트 가운데보다 이만큼 아래에 둔다. 그림자가 아래로 지기 때문이다. */
@@ -110,24 +114,30 @@ export class Renderer {
     target.restore();
   }
 
-  /** 편집 모드에서 화면 좌표 가까이에 있는 실 끝 손잡이를 찾는다. 없으면 null 이다. */
-  pickEnd(clientX: number, clientY: number, pendant: Pendant, thread: Thread): ThreadEnd | null {
+  /** 편집 모드에서 화면 좌표에 가장 가까운 실 손잡이 번호를 찾는다(Thread.handles 참고). 잡히는 범위 안에 없으면 null 이다. */
+  pickHandle(clientX: number, clientY: number, pendant: Pendant, thread: Thread): number | null {
     const world = this.toWorld(clientX, clientY);
-    let picked: ThreadEnd | null = null;
+    let picked: number | null = null;
     let nearest = HANDLE_REACH_PX / this.radius;
-    for (const which of THREAD_ENDS) {
-      const point = thread.endPoint(which);
+    thread.handles().forEach((point, handle) => {
       const distance = Math.hypot(world.x - pendant.x - point.x, world.y - pendant.y - point.y);
       if (distance <= nearest) {
         nearest = distance;
-        picked = which;
+        picked = handle;
       }
-    }
+    });
     return picked;
   }
 
-  /** editing 이면 실 양 끝에 손잡이를 그리고, activeEnd 는 끌고 있는 손잡이다. */
-  draw(pendant: Pendant, thread: Thread, editing: boolean, activeEnd: ThreadEnd | null): void {
+  /** 편집 모드에서 화면 좌표가 실 위인지 */
+  touchesThread(clientX: number, clientY: number, pendant: Pendant, thread: Thread): boolean {
+    const world = this.toWorld(clientX, clientY);
+    const distance = thread.distanceTo({ x: world.x - pendant.x, y: world.y - pendant.y });
+    return distance <= thread.thickness / 2 + THREAD_REACH_PX / this.radius;
+  }
+
+  /** editing 이면 실 손잡이를 그리고, activeHandle 은 끌고 있는 손잡이 번호다. */
+  draw(pendant: Pendant, thread: Thread, editing: boolean, activeHandle: number | null): void {
     const { ctx } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
@@ -136,7 +146,7 @@ export class Renderer {
     ctx.translate(this.centerX + pendant.x * this.radius, this.centerY + pendant.y * this.radius);
     ctx.scale(this.radius, this.radius);
     this.drawPendant(ctx, this.radius * this.dpr, thread);
-    if (editing) this.drawHandles(thread, activeEnd);
+    if (editing) this.drawHandles(thread, activeHandle);
     ctx.restore();
   }
 
@@ -328,27 +338,35 @@ export class Renderer {
     ctx.stroke();
   }
 
-  /** 실 양 끝 고정점 위에 끌 수 있는 손잡이를 그린다. 크기는 펜던트 크기와 상관없이 화면 px 로 정한다. */
-  private drawHandles(thread: Thread, activeEnd: ThreadEnd | null): void {
+  /**
+   * 실 양 끝 고정점과 실 위 조절점에 끌 수 있는 손잡이를 그린다. 고정점은 크게, 조절점은 작게 그린다.
+   * 크기는 펜던트 크기와 상관없이 화면 px 로 정한다.
+   */
+  private drawHandles(thread: Thread, activeHandle: number | null): void {
     const { ctx } = this;
     const pixel = 1 / this.radius;
+    const handles = thread.handles();
+    const last = handles.length - 1;
     ctx.save();
     ctx.globalAlpha = HANDLE_OPACITY;
-    for (const which of THREAD_ENDS) {
-      const point = thread.endPoint(which);
-      const radius = (which === activeEnd ? HANDLE_ACTIVE_RADIUS_PX : HANDLE_RADIUS_PX) * pixel;
+    handles.forEach((point, handle) => {
+      const isEnd = handle === 0 || handle === last;
+      const [restRadius, activeRadius] = isEnd
+        ? [HANDLE_RADIUS_PX, HANDLE_ACTIVE_RADIUS_PX]
+        : [CONTROL_RADIUS_PX, CONTROL_ACTIVE_RADIUS_PX];
+      const radius = (handle === activeHandle ? activeRadius : restRadius) * pixel;
       ctx.beginPath();
-      ctx.arc(point.x, point.y, radius + 5 * pixel, 0, Math.PI * 2);
+      ctx.arc(point.x, point.y, radius + (isEnd ? 5 : 3) * pixel, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(47, 43, 38, 0.14)";
       ctx.fill();
       ctx.beginPath();
       ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
       ctx.fillStyle = "#ffffff";
       ctx.fill();
-      ctx.lineWidth = 2.5 * pixel;
+      ctx.lineWidth = (isEnd ? 2.5 : 2) * pixel;
       ctx.strokeStyle = HANDLE_COLOR;
       ctx.stroke();
-    }
+    });
     ctx.restore();
   }
 }

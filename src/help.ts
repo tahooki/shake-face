@@ -27,7 +27,8 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "내 그림으로 바꾸기",
         paragraphs: [
           "아래 연필 버튼을 누르고 Image 옆 사진 버튼으로 그림을 골라요.",
-          "실 양 끝의 흰 동그라미를 끌면 실이 붙는 자리가 바뀌어요. 길이는 Length, 굵기는 Thickness로 맞춰요.",
+          "실 위의 점을 끌면 실이 휘어요. 점이 없는 데는 실을 그냥 끌면 되고, 점을 두 번 누르면 지워져요.",
+          "양 끝의 큰 점을 끌면 실이 붙는 자리가 바뀌어요. 길이는 Length, 굵기는 Thickness로 맞춰요.",
         ],
       },
       gif: {
@@ -63,7 +64,8 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "Use your own picture",
         paragraphs: [
           "Tap the pencil at the bottom, then the photo button next to Image to pick a picture.",
-          "Drag the white dots at either end of the thread to move where it's pinned. Length and Thickness set how long and how thick the thread is.",
+          "Drag the dots on the thread to bend it. Between dots, just grab the thread. Tap a dot twice to remove it.",
+          "The bigger dots at either end move where the thread is pinned. Length and Thickness set how long and how thick the thread is.",
         ],
       },
       gif: {
@@ -99,7 +101,8 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "自分の絵に変える",
         paragraphs: [
           "下の鉛筆ボタンを押して、Image の横の写真ボタンから画像を選びます。",
-          "糸の両端にある白い丸をドラッグすると、糸を留める位置が変わります。長さは Length、太さは Thickness で変えます。",
+          "糸の上の点をドラッグすると糸が曲がります。点がないところは糸をそのままドラッグすればよくて、点を2回タップすると消えます。",
+          "両端の大きい点をドラッグすると、糸を留める位置が変わります。長さは Length、太さは Thickness で変えます。",
         ],
       },
       gif: {

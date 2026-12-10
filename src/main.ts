@@ -24,7 +24,7 @@ import {
   type ShareImage,
   type SharedPendant,
 } from "./share";
-import { STATIC_FRICTION, Thread, type ThreadEnd } from "./thread";
+import { STATIC_FRICTION, Thread } from "./thread";
 
 /** 물리 계산 간격. 실이 자기 자신을 뚫고 지나가지 않도록 화면 주사율보다 촘촘하게 계산한다. */
 const STEP = 1 / 480;
@@ -40,6 +40,9 @@ const WHEEL_ZOOM_RATE = 0.0015;
 const SHARE_IMAGE_DELAY_MS = 600;
 /** 휴대폰 움직임 값이 이보다 오래 오지 않으면 휴대폰이 멈춘 것으로 본다. 기기는 보통 1/60초마다 값을 보낸다. */
 const MOTION_TIMEOUT_MS = 100;
+/** 같은 조절점을 이 시간 안에 이 거리 안에서 두 번 누르면 조절점을 지운다. */
+const DOUBLE_TAP_MS = 350;
+const DOUBLE_TAP_SLOP_PX = 24;
 /** 화면에 띄우는 기본 그림. 원본 PNG(188KB)를 WebP 품질 90(41KB)으로 줄였다. */
 const BASE_IMAGE_URL = `${import.meta.env.BASE_URL}base-face.webp`;
 /** 내려받기 버튼은 그림을 고쳐 다시 올릴 수 있게 원본 PNG를 준다. 버튼을 누를 때만 받는다. */
@@ -80,11 +83,10 @@ let thread = createThread();
 
 function createThread(): Thread {
   const { start, end, length, thickness } = settings.thread;
-  const created = new Thread(start, end, length, thickness);
+  // 링크로 받은 실 모양이 있으면 그 모양에서 시작한다.
+  const created = new Thread(start, end, length, thickness, shared?.shape ?? undefined);
   // 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
   settings.thread.length = created.targetLength;
-  // 편 입 모양으로 연 것이면 그 모양에서 시작한다.
-  if (shared?.shape) created.setShape(shared.shape);
   return created;
 }
 
@@ -484,12 +486,15 @@ async function useBaseImage(): Promise<void> {
   showImage(version, base);
 }
 
-// 흔들기 모드에서는 펜던트를 잡아 흔든다. 편집 모드에서는 실 양 끝 손잡이를 끌거나, 그 밖을 끌어 그림을 옮기고 키운다.
+// 흔들기 모드에서는 펜던트를 잡아 흔든다. 편집 모드에서는 실 손잡이나 실을 끌어 실을 휘고, 그 밖을 끌어 그림을 옮기고 키운다.
 let editing = false;
 let activePointer: number | null = null;
-let draggedEnd: ThreadEnd | null = null;
+/** 편집 모드에서 끌고 있는 실 손잡이 번호(Thread.handles 참고). 끌고 있지 않으면 null 이다. */
+let draggedHandle: number | null = null;
 /** 손가락이 손잡이 중심에서 떨어진 거리. 잡는 순간 손잡이가 손가락 밑으로 튀지 않게 한다. */
 let dragOffset: Vec2 = { x: 0, y: 0 };
+/** 마지막으로 누른 손잡이와 그 시각, 화면 자리. 같은 조절점을 빠르게 두 번 누르면 지운다. */
+let lastHandlePress = { handle: -1, time: -Infinity, x: 0, y: 0 };
 /** 편집 모드에서 그림을 잡은 손가락들의 펜던트 좌표. 한 손가락이면 옮기고, 두 손가락이면 벌린 만큼 키운다. */
 const imagePointers = new Map<number, Vec2>();
 
@@ -570,20 +575,60 @@ function moveImagePointer(pointerId: number, position: Vec2): void {
   transformImage(ratio, before.center, { x: after.center.x - before.center.x, y: after.center.y - before.center.y });
 }
 
+/**
+ * 편집 모드에서 누른 자리의 실 손잡이 번호. 손잡이 밖이라도 실 위를 눌렀으면 그 자리에 조절점을 더해 그 번호를 돌려준다.
+ * 실에서도 멀면 null 이다.
+ */
+function pressThread(event: PointerEvent): number | null {
+  const handle = renderer.pickHandle(event.clientX, event.clientY, pendant, thread);
+  if (handle !== null) return handle;
+  if (!renderer.touchesThread(event.clientX, event.clientY, pendant, thread)) return null;
+  return thread.addHandle(pendantLocal(event));
+}
+
+/** 같은 조절점을 빠르게 두 번 눌렀으면 지우고 true 를 돌려준다. 양 끝 고정점은 지우지 않는다. */
+function removeOnDoubleTap(handle: number, event: PointerEvent): boolean {
+  const previous = lastHandlePress;
+  lastHandlePress = { handle, time: event.timeStamp, x: event.clientX, y: event.clientY };
+  const tappedTwice =
+    handle === previous.handle &&
+    event.timeStamp - previous.time < DOUBLE_TAP_MS &&
+    Math.hypot(event.clientX - previous.x, event.clientY - previous.y) < DOUBLE_TAP_SLOP_PX;
+  if (!tappedTwice || !thread.removeHandle(handle)) return false;
+  // 세 번째로 누른 것을 다시 두 번 누른 것으로 보지 않게 한다.
+  lastHandlePress.handle = -1;
+  return true;
+}
+
+/** 손잡이로 바꾼 실의 고정점과 길이를 설정에 적는다. 실 모양은 처음 옆선과 달라졌으므로 주소에 함께 싣는다. */
+function keepThreadEdit(): void {
+  settings.thread.start = thread.endPoint("start");
+  settings.thread.end = thread.endPoint("end");
+  settings.thread.length = thread.targetLength;
+  keepsShape = true;
+  // 고정점 사이 거리가 바뀌면 놓을 수 있는 실 길이도 바뀐다.
+  editor.refresh();
+}
+
 canvas.addEventListener("pointerdown", (event) => {
   if (activePointer !== null) return;
   if (editing) {
-    // 그림을 잡고 있을 때 닿은 두 번째 손가락은 손잡이 근처여도 그림을 함께 잡는다.
-    draggedEnd = imagePointers.size === 0 ? renderer.pickEnd(event.clientX, event.clientY, pendant, thread) : null;
-    if (draggedEnd === null) {
+    // 그림을 잡고 있을 때 닿은 두 번째 손가락은 실 근처여도 그림을 함께 잡는다.
+    draggedHandle = imagePointers.size === 0 ? pressThread(event) : null;
+    if (draggedHandle === null) {
       imagePointers.set(event.pointerId, pendantLocal(event));
       canvas.setPointerCapture(event.pointerId);
       canvas.classList.add("dragging");
       return;
     }
+    if (removeOnDoubleTap(draggedHandle, event)) {
+      draggedHandle = null;
+      return;
+    }
     const local = pendantLocal(event);
-    const end = thread.endPoint(draggedEnd);
-    dragOffset = { x: end.x - local.x, y: end.y - local.y };
+    const handle = thread.handles()[draggedHandle];
+    dragOffset = { x: handle.x - local.x, y: handle.y - local.y };
+    thread.grab(draggedHandle);
   } else {
     pendant.startGrab(renderer.toWorld(event.clientX, event.clientY));
     startShake(performance.now());
@@ -599,21 +644,22 @@ canvas.addEventListener("pointermove", (event) => {
     return;
   }
   if (activePointer === null) {
-    // 마우스가 손잡이 위에 오면 커서로 잡을 수 있다는 걸 알린다.
-    const overHandle = editing && renderer.pickEnd(event.clientX, event.clientY, pendant, thread) !== null;
+    // 마우스가 손잡이나 실 위에 오면 커서로 잡을 수 있다는 걸 알린다.
+    const overHandle =
+      editing &&
+      (renderer.pickHandle(event.clientX, event.clientY, pendant, thread) !== null ||
+        renderer.touchesThread(event.clientX, event.clientY, pendant, thread));
     canvas.classList.toggle("over-handle", overHandle);
     return;
   }
   if (event.pointerId !== activePointer) return;
-  if (draggedEnd === null) {
+  if (draggedHandle === null) {
     pendant.moveGrab(renderer.toWorld(event.clientX, event.clientY));
     return;
   }
   const local = pendantLocal(event);
-  const target = { x: local.x + dragOffset.x, y: local.y + dragOffset.y };
-  settings.thread[draggedEnd] = thread.moveEnd(draggedEnd, target);
-  // 고정점 사이 거리가 바뀌면 놓을 수 있는 실 길이도 바뀐다.
-  editor.refresh();
+  thread.dragTo({ x: local.x + dragOffset.x, y: local.y + dragOffset.y });
+  keepThreadEdit();
 });
 
 function release(event: PointerEvent): void {
@@ -628,10 +674,11 @@ function release(event: PointerEvent): void {
   if (event.pointerId !== activePointer) return;
   activePointer = null;
   canvas.classList.remove("dragging");
-  if (draggedEnd === null) {
+  if (draggedHandle === null) {
     pendant.endGrab();
   } else {
-    draggedEnd = null;
+    draggedHandle = null;
+    thread.release();
     syncUrl();
   }
 }
@@ -741,7 +788,7 @@ function frame(now: number): void {
     thread.step(STEP, { accel: { x: hand.x + phone.x, y: hand.y + phone.y }, gravity });
     accumulator -= STEP;
   }
-  renderer.draw(pendant, thread, editing, draggedEnd);
+  renderer.draw(pendant, thread, editing, draggedHandle);
   capture.onFrame(now);
   requestAnimationFrame(frame);
 }
