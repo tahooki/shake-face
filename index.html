@@ -29,6 +29,7 @@
     <button id="link-open" class="corner-button" type="button" aria-label="Share link" title="Share link">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" /><path d="m21.854 2.147-10.94 10.939" /></svg>
     </button>
+    <button id="help-open" class="help-button" type="button" aria-label="How to play" title="How to play">?</button>
     <div id="dock" class="dock">
       <p id="hint" class="hint" role="status">Grab and shake</p>
       <div class="dock-actions">
@@ -132,6 +133,66 @@
         <button id="link-close" class="icon-button" type="button" aria-label="Close" title="Close">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
         </button>
+      </div>
+    </dialog>
+    <dialog id="help-dialog" class="popup help-dialog" aria-labelledby="help-title">
+      <header class="help-head">
+        <h2 id="help-title" class="help-title"></h2>
+        <div class="language-switch" role="group" aria-label="Language">
+          <button type="button" data-language="ko" lang="ko">KO</button>
+          <button type="button" data-language="en" lang="en">EN</button>
+          <button type="button" data-language="ja" lang="ja">JP</button>
+        </div>
+        <button id="help-close" class="icon-button" type="button" aria-label="Close" title="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
+      </header>
+      <div class="help-content">
+        <p class="help-intro"></p>
+        <section class="help-section" data-section="browser">
+          <span class="help-icon" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></svg>
+          </span>
+          <div class="help-copy">
+            <h3></h3>
+            <div class="help-text"></div>
+          </div>
+        </section>
+        <section class="help-section" data-section="image">
+          <span class="help-icon dark" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></svg>
+          </span>
+          <div class="help-copy">
+            <h3></h3>
+            <div class="help-text"></div>
+            <img class="help-shot" src="/help-edit.webp" width="640" height="460" alt="" loading="lazy" />
+          </div>
+        </section>
+        <section class="help-section" data-section="gif">
+          <span class="help-icon" aria-hidden="true"><span class="gif-label">GIF</span></span>
+          <div class="help-copy">
+            <h3></h3>
+            <div class="help-text"></div>
+          </div>
+        </section>
+        <section class="help-section" data-section="motion">
+          <span class="help-icon" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><path d="m2 8 2 2-2 2 2 2-2 2" /><path d="m22 8-2 2 2 2-2 2 2 2" /><rect width="8" height="14" x="8" y="5" rx="1" /></svg>
+          </span>
+          <div class="help-copy">
+            <h3></h3>
+            <div class="help-text"></div>
+          </div>
+        </section>
+        <section class="help-section" data-section="send">
+          <span class="help-icon" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" /><path d="m21.854 2.147-10.94 10.939" /></svg>
+          </span>
+          <div class="help-copy">
+            <h3></h3>
+            <div class="help-text"></div>
+          </div>
+        </section>
       </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>

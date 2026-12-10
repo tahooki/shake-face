@@ -178,6 +178,46 @@ body {
   outline-offset: 3px;
 }
 
+/* 화면 왼쪽 위 도움말. 흰 반투명 동그라미로 배경 위에 가볍게 띄우고,
+   오른쪽 위 Send 버튼과 가운데 높이를 맞춘다. */
+.help-button {
+  position: fixed;
+  top: calc(max(16px, env(safe-area-inset-top)) + 4px);
+  left: calc(max(16px, env(safe-area-inset-left)) + 4px);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: 0 2px 10px rgba(47, 43, 38, 0.08);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: #2f2b26;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.help-button:hover {
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.help-button:active {
+  transform: scale(0.96);
+}
+
+.help-button:focus-visible {
+  outline: 2px solid #3a352e;
+  outline-offset: 3px;
+}
+
 .icon-button {
   display: grid;
   place-items: center;
@@ -357,6 +397,137 @@ body {
 .dialog-actions .icon-button {
   flex: 1;
   height: 44px;
+}
+
+/* 도움말 창. 머리는 위에 남기고 내용만 넘긴다.
+   창 자신에는 여백을 두지 않아, 창이 눌렸으면 바깥 어두운 곳을 누른 것으로 볼 수 있게 한다. */
+.help-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.help-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.help-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 14px 12px 20px;
+  border-bottom: 1px solid #ece7df;
+}
+
+.help-title {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.language-switch {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f1ede6;
+}
+
+.language-switch button {
+  min-width: 32px;
+  height: 28px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #776f64;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.language-switch button[aria-pressed="true"] {
+  background: #2f2b26;
+  color: #fff;
+}
+
+.help-content {
+  display: grid;
+  gap: 20px;
+  padding: 18px 20px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.help-intro {
+  margin: 0;
+  font-size: 15px;
+}
+
+.help-section {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+/* 화면의 해당 버튼과 같은 아이콘. 편집 버튼만 화면에서처럼 검은 동그라미다. */
+.help-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #f1ede6;
+  color: #2f2b26;
+}
+
+.help-icon.dark {
+  background: #2f2b26;
+  color: #fff;
+}
+
+.help-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.help-icon .gif-label {
+  font-size: 11px;
+}
+
+.help-copy h3 {
+  margin: 7px 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.help-text p {
+  margin: 0 0 6px;
+  color: #5b544b;
+}
+
+.help-text p:last-child {
+  margin-bottom: 0;
+}
+
+.help-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 10px;
+  border-radius: 12px;
+  background: #fbeed8;
 }
 
 @media (min-width: 900px) {

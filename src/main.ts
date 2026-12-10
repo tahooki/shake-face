@@ -9,6 +9,7 @@ import {
 } from "./config";
 import { mountEditor } from "./editor";
 import { mountCapture } from "./capture";
+import { mountHelp } from "./help";
 import { clearCustomImage, loadBaseImage, loadCustomImage, prepareImage, saveCustomImage } from "./imageStore";
 import { Pendant } from "./pendant";
 import { Renderer } from "./render";
@@ -55,8 +56,10 @@ const motionButton = document.querySelector<HTMLButtonElement>("#motion-toggle")
 /** 편집 패널 안의 시작 버튼. 주소를 지우고 기본 그림으로 돌아간다. */
 const startOverButton = document.querySelector<HTMLButtonElement>("#edit-start-over")!;
 const linkButton = document.querySelector<HTMLButtonElement>("#link-open")!;
+const helpButton = document.querySelector<HTMLButtonElement>("#help-open")!;
 const captureDialog = document.querySelector<HTMLDialogElement>("#capture-dialog")!;
 const linkDialog = document.querySelector<HTMLDialogElement>("#link-dialog")!;
+const helpDialog = document.querySelector<HTMLDialogElement>("#help-dialog")!;
 
 // 주소의 # 뒤가 상태의 원본이다. 있으면 그 펜던트를 띄우고, 없으면 마지막으로 열었던 펜던트나 기본값으로 연다.
 let shared: SharedPendant | null = null;
@@ -132,6 +135,7 @@ const capture = mountCapture({
     editButton.hidden = active;
     photoButton.hidden = active;
     linkButton.hidden = active;
+    helpButton.hidden = active;
   },
 });
 
@@ -148,6 +152,8 @@ mountLinkShare({
     return bytes && createShareLink(pageUrl, settings, bytes, shape);
   },
 });
+
+mountHelp({ button: helpButton, dialog: helpDialog });
 
 if (brokenLink) showBrokenLink();
 
@@ -514,6 +520,7 @@ function setEditing(next: boolean): void {
   imagePointers.clear();
   dock.hidden = next;
   linkButton.hidden = next;
+  helpButton.hidden = next;
   editor.setOpen(next);
   canvas.classList.toggle("editing", next);
   updateLayout();
@@ -647,7 +654,7 @@ window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => {
   event.preventDefault();
   const file = event.dataTransfer?.files[0];
-  if (!file || captureDialog.open || linkDialog.open) return;
+  if (!file || captureDialog.open || linkDialog.open || helpDialog.open) return;
   setEditing(true);
   void replaceImage(file);
 });
