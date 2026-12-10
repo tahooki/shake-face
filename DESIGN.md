@@ -295,6 +295,7 @@ iOS Safari 시뮬레이터에서는 32만 자 링크를 열어 편집을 열고,
 ## 아이콘과 링크 미리보기
 
 - 이름은 Shake Face, 주소 이름은 `shake-face` 다. 화면과 메타데이터 글은 영어로 쓰고, 도움말 창만 KO·EN·JP 세 언어로 쓴다.
+- 브라우저 번역 제안은 띄우지 않는다(`<html translate="no">`, `<meta name="google" content="notranslate">`). 화면 글이 짧고, 도움말 창은 언어 버튼으로 직접 바꾼다.
 - 아이콘은 금속 테두리와 고리가 있는 펜던트 안에 검은 실 한 가닥이 코가 긴 옆얼굴을 그린 모양이다. 기본 그림 전체는 작은 크기에서 알아보기 어려워 실 하나만 남겼다.
 - `public/favicon.svg` 가 원본이다. `favicon-32.png` 는 투명 배경이고, `apple-touch-icon.png`(180px)·`icon-192.png`·`icon-512.png` 는 페이지 배경색(#efece6) 정사각형 위에 펜던트를 놓았다. iOS는 홈 화면 아이콘의 투명한 부분을 검게 채우기 때문이다. PNG는 SVG를 Chrome headless로 1024px로 그린 뒤 줄였다.
 - `public/manifest.webmanifest` 는 홈 화면에 추가했을 때 이름 Shake Face, 시작 주소 `./`, 전체 화면(standalone)으로 연다.
