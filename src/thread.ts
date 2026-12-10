@@ -39,7 +39,7 @@ const MIN_SLACK = 1.05;
  * 고정점 사이가 0.7일 때 세게 흔드는 시험 40번에서 길이 3은 1~2번 실이 제 몸을 가로질렀고 2.5까지는 그런 일이 없었다.
  * 지금 기본 고정점(사이 0.49)에서는 펜던트 크기 셋에서 40번씩 흔들어 길이 2.0에서 120번 중 1번 가로질렀고 1.5와 2.5에서는 없었다.
  */
-const MAX_LENGTH = 2.5;
+export const MAX_LENGTH = 2.5;
 /** 편집할 때 지금 실 모양에서 조절점을 고르는 허용 오차. 고정점과 조절점을 차례로 이은 꺾인 선이 실에서 이만큼까지 벗어날 수 있다. */
 const CONTROL_TOLERANCE = 0.02;
 /** 조절점끼리, 조절점과 끝 고정점 사이의 최소 거리. 손가락으로 하나씩 잡을 수 있게 떨어뜨린다. */
@@ -659,7 +659,7 @@ function smooth(points: Vec2[]): Vec2[] {
   return current;
 }
 
-function polylineLength(points: Vec2[]): number {
+export function polylineLength(points: Vec2[]): number {
   let total = 0;
   for (let i = 1; i < points.length; i++) {
     total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
@@ -772,7 +772,7 @@ function nearestIndex(points: Vec2[], at: Vec2): number {
 }
 
 /** 선을 따라 길이 비율이 같은 count 개의 점을 고른다. */
-function resample(points: Vec2[], count: number): Vec2[] {
+export function resample(points: Vec2[], count: number): Vec2[] {
   const cumulative = cumulativeLengths(points);
   const total = cumulative[cumulative.length - 1];
   const result: Vec2[] = [];

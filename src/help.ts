@@ -27,6 +27,7 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "내 그림으로 바꾸기",
         paragraphs: [
           "아래 연필 버튼을 누르고 Image 옆 사진 버튼으로 그림을 골라요.",
+          "움직일 선만 빨간색으로 그려서 올리면 그 선이 그대로 실이 돼요. 선은 한 획으로, 양 끝이 떨어지게 그려요. AI로 그릴 때는 '정사각형에 흰 바탕, 검은 선으로 그려 줘. 흔들릴 선 하나만 검은 선과 같은 굵기의 빨간 선으로 그려 줘'라고 하면 돼요.",
           "실 위의 점을 끌면 실이 휘어요. 점이 없는 데는 실을 그냥 끌면 되고, 점을 두 번 누르면 지워져요.",
           "양 끝의 큰 점을 끌면 실이 붙는 자리가 바뀌어요. 길이는 Length, 굵기는 Thickness로 맞춰요.",
         ],
@@ -64,6 +65,7 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "Use your own picture",
         paragraphs: [
           "Tap the pencil at the bottom, then the photo button next to Image to pick a picture.",
+          'Draw the part you want to wiggle as one red line and upload the picture. The red line turns into the thread. Keep it one stroke with two separate ends. To make one with AI, ask for something like "A square black line drawing on white. Draw only the line that should wiggle in red, as thick as the black lines."',
           "Drag the dots on the thread to bend it. Between dots, just grab the thread. Tap a dot twice to remove it.",
           "The bigger dots at either end move where the thread is pinned. Length and Thickness set how long and how thick the thread is.",
         ],
@@ -101,6 +103,7 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "自分の絵に変える",
         paragraphs: [
           "下の鉛筆ボタンを押して、Image の横の写真ボタンから画像を選びます。",
+          "動かしたい線だけを赤で描いてアップロードすると、その線がそのまま糸になります。線は一筆で、両端を離して描いてください。AIで描くなら「正方形、白い背景に黒い線で描いて。揺れる線1本だけ、黒い線と同じ太さの赤い線で描いて」と頼めばOKです。",
           "糸の上の点をドラッグすると糸が曲がります。点がないところは糸をそのままドラッグすればよくて、点を2回タップすると消えます。",
           "両端の大きい点をドラッグすると、糸を留める位置が変わります。長さは Length、太さは Thickness で変えます。",
         ],

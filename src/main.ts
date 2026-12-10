@@ -12,6 +12,7 @@ import { mountCapture } from "./capture";
 import { mountHelp } from "./help";
 import { clearCustomImage, loadBaseImage, loadCustomImage, prepareImage, saveCustomImage } from "./imageStore";
 import { Pendant } from "./pendant";
+import { traceRedLine, type RedLine } from "./redLine";
 import { Renderer } from "./render";
 import {
   MAX_SHARE_IMAGE_BYTES,
@@ -468,11 +469,35 @@ async function replaceImage(file: File): Promise<void> {
     editor.setStatus("Can't open this file. Use PNG, JPEG or WebP.");
     return;
   }
+  // 움직일 선을 빨간색으로 그린 그림이면 빨간 선을 지우고 그 자리에 실을 놓는다.
+  let redLine: RedLine | null = null;
+  let redLineProblem = "";
+  try {
+    redLine = await traceRedLine(prepared.bitmap);
+  } catch (error) {
+    redLineProblem = error instanceof Error ? error.message : "Couldn't read the red line.";
+  }
+  if (version !== imageVersion) {
+    prepared.bitmap.close();
+    redLine?.image.bitmap.close();
+    return;
+  }
+  editor.setStatus(redLineProblem);
+  const image = redLine?.image ?? prepared;
+  if (redLine) {
+    prepared.bitmap.close();
+    const { start, end, length, thickness } = redLine.thread;
+    Object.assign(settings.thread, redLine.thread);
+    thread = new Thread(start, end, length, thickness, redLine.shape);
+    settings.thread.length = thread.targetLength;
+    keepsShape = true;
+    editor.setStatus("The red line is now the thread.");
+  }
   resetImageFrame();
-  renderer.setImage(prepared.bitmap);
+  renderer.setImage(image.bitmap);
   usingBaseImage = false;
   onShareImageChange();
-  await saveCustomImage(prepared.blob).catch(() => {
+  await saveCustomImage(image.blob).catch(() => {
     editor.setStatus("Couldn't save the image. It will be gone after reload.");
   });
 }
