@@ -5,6 +5,7 @@ import {
   MIN_IMAGE_SCALE,
   loadSettings,
   saveSettings,
+  type ThreadEnd,
   type Vec2,
 } from "./config";
 import { mountEditor } from "./editor";
@@ -12,8 +13,8 @@ import { mountCapture } from "./capture";
 import { mountHelp } from "./help";
 import { clearCustomImage, loadBaseImage, loadCustomImage, prepareImage, saveCustomImage } from "./imageStore";
 import { Pendant } from "./pendant";
-import { traceRedLine, type RedLine } from "./redLine";
-import { Renderer } from "./render";
+import { traceRedLines, type RedLines } from "./redLine";
+import { Renderer, type HandlePick } from "./render";
 import {
   MAX_SHARE_IMAGE_BYTES,
   compressShareImage,
@@ -26,7 +27,7 @@ import {
   type ShareImage,
   type SharedPendant,
 } from "./share";
-import { STATIC_FRICTION, Thread } from "./thread";
+import { STATIC_FRICTION, Thread, placeNewThread } from "./thread";
 
 /** 물리 계산 간격. 실이 자기 자신을 뚫고 지나가지 않도록 화면 주사율보다 촘촘하게 계산한다. */
 const STEP = 1 / 480;
@@ -42,7 +43,7 @@ const WHEEL_ZOOM_RATE = 0.0015;
 const SHARE_IMAGE_DELAY_MS = 600;
 /** 휴대폰 움직임 값이 이보다 오래 오지 않으면 휴대폰이 멈춘 것으로 본다. 기기는 보통 1/60초마다 값을 보낸다. */
 const MOTION_TIMEOUT_MS = 100;
-/** 같은 조절점을 이 시간 안에 이 거리 안에서 두 번 누르면 조절점을 지운다. */
+/** 같은 손잡이를 이 시간 안에 이 거리 안에서 두 번 누르면 조절점은 지우고 끝은 풀거나 고정한다. */
 const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_SLOP_PX = 24;
 /** 화면에 띄우는 기본 그림. 원본 PNG(188KB)를 WebP 품질 90(41KB)으로 줄였다. */
@@ -81,48 +82,94 @@ try {
  * # 뒤에 실 모양까지 적는지. 실 모양을 담은 링크로 열었거나 실을 고친 뒤에만 적는다.
  * 모양 없이 연 주소에 모양을 덧붙이면 같은 펜던트인데 새로고침할 때마다 주소만 길어진다.
  */
-let keepsShape = Boolean(shared?.shape);
+let keepsShape = shared?.shapes.some((shape) => shape !== null) ?? false;
 const openingHash = shared === null && !brokenLink ? location.hash : null;
 const settings = shared?.settings ?? (openingHash === null ? loadSettings() : null) ?? structuredClone(DEFAULT_SETTINGS);
 const renderer = new Renderer(canvas);
 renderer.setImageFrame(settings.image);
 const pendant = new Pendant();
-let thread = createThread();
+/** Length·Thickness 슬라이더가 바꾸는 실 번호. 편집 모드에서 마지막으로 잡은 실이다. */
+let selected = 0;
+/** 펜던트 안의 실들. settings.threads 와 순서가 같다. */
+let threads = createThreads();
 
-function createThread(): Thread {
-  const { start, end, length, thickness } = settings.thread;
-  // 링크로 받은 실 모양이 있으면 그 모양에서 시작한다.
-  const created = new Thread(start, end, length, thickness, shared?.shape ?? undefined);
-  // 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
-  settings.thread.length = created.targetLength;
-  return created;
+/** settings.threads 로 실들을 새로 놓고 첫 실을 고른다. */
+function createThreads(): Thread[] {
+  selected = 0;
+  return settings.threads.map((threadSettings, index) => {
+    // 링크로 받은 실 모양이 있으면 그 모양에서 시작한다.
+    const created = new Thread(threadSettings, shared?.shapes[index] ?? undefined);
+    // 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
+    threadSettings.length = created.targetLength;
+    return created;
+  });
+}
+
+/** thread 와 같은 펜던트에 든 다른 실들 */
+function otherThreads(thread: Thread): Thread[] {
+  return threads.filter((other) => other !== thread);
 }
 
 /**
- * 길이와 굵기를 실에 반영하고 저장한다.
- * 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
+ * 고른 실의 길이와 굵기를 실에 반영하고 주소에 적는다.
+ * 실 길이는 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
  */
 function applyThreadSettings(): void {
-  thread.update(settings.thread.length, settings.thread.thickness);
-  settings.thread.length = thread.targetLength;
+  const thread = threads[selected];
+  const threadSettings = settings.threads[selected];
+  thread.update(threadSettings.length, threadSettings.thickness, otherThreads(thread));
+  threadSettings.length = thread.targetLength;
   // 굵기가 바뀌면 실 모양을 다시 적어야 한다.
   keepsShape = true;
   syncUrl();
 }
 
-/** 고정점, 길이, 굵기를 기본값으로 되돌린다. 처음 옆선 모양이 되므로 주소에 실 모양을 적지 않는다. */
-function resetThread(): void {
-  Object.assign(settings.thread, structuredClone(DEFAULT_SETTINGS.thread));
-  thread = createThread();
+/** 실을 기본 실 하나로 되돌린다. 처음 옆선 모양이 되므로 주소에 실 모양을 적지 않는다. */
+function resetThreads(): void {
+  settings.threads = structuredClone(DEFAULT_SETTINGS.threads);
+  threads = createThreads();
   keepsShape = false;
+  syncUrl();
+  editor.refresh();
+}
+
+/** 다른 실에서 가장 먼 빈자리에 고른 실과 같은 굵기의 실을 더하고 그 실을 고른다. */
+function addThread(): void {
+  const placed = placeNewThread(threads, settings.threads[selected].thickness);
+  if (!placed) {
+    editor.setStatus("No room for another thread.");
+    return;
+  }
+  const thread = new Thread(placed.settings, placed.points);
+  placed.settings.length = thread.targetLength;
+  settings.threads.push(placed.settings);
+  threads.push(thread);
+  selected = threads.length - 1;
+  keepsShape = true;
+  syncUrl();
+  editor.refresh();
+}
+
+/** 고른 실을 뺀다. 편집 패널은 실이 하나뿐이면 이 버튼을 끈다. */
+function removeThread(): void {
+  threads.splice(selected, 1);
+  settings.threads.splice(selected, 1);
+  selected = Math.min(selected, threads.length - 1);
+  keepsShape = true;
   syncUrl();
   editor.refresh();
 }
 
 const editor = mountEditor(settings, {
   baseImageUrl: BASE_IMAGE_DOWNLOAD_URL,
-  lengthRange: () => ({ min: thread.minLength(), max: thread.maxLength() }),
+  selectedThread: () => settings.threads[selected],
+  lengthRange: () => ({
+    min: threads[selected].minLength(),
+    max: threads[selected].maxLength(otherThreads(threads[selected])),
+  }),
   onThreadChange: applyThreadSettings,
+  onAddThread: addThread,
+  onRemoveThread: removeThread,
   onImageScale: (scale) => {
     // 펜던트 가운데에 보이던 부분이 그대로 가운데에 남도록 가운데를 기준으로 키운다.
     transformImage(scale / settings.image.scale, { x: 0, y: 0 }, { x: 0, y: 0 });
@@ -130,12 +177,12 @@ const editor = mountEditor(settings, {
   },
   onReplaceImage: (file) => void replaceImage(file),
   onUseBaseImage: () => void useBaseImage(),
-  onResetThread: resetThread,
+  onResetThread: resetThreads,
   onDone: () => setEditing(false),
 });
 
 const capture = mountCapture({
-  drawFrame: (context, size) => renderer.drawCapture(context, size, pendant, thread),
+  drawFrame: (context, size) => renderer.drawCapture(context, size, pendant, threads),
   hint,
   recordButton,
   formatInputs: [...document.querySelectorAll<HTMLInputElement>('input[name="record-format"]')],
@@ -156,11 +203,11 @@ mountLinkShare({
   createLink: async () => {
     const pageUrl = location.href.split("#")[0];
     // 주소와 같은 주소를 만든다. 둘 다 같은 그림과 실 모양을 담는다.
-    const shape = keepsShape ? thread.points() : [];
-    if (usingBaseImage) return createShareLink(pageUrl, settings, null, shape);
+    const shapes = keepsShape ? threads.map((thread) => thread.points()) : [];
+    if (usingBaseImage) return createShareLink(pageUrl, settings, null, shapes);
     // 줄여 둔 그림이 있으면 그대로 쓴다. 없으면 지금 줄인다.
     const bytes = readyImage ?? (await (shareImage ?? prepareShareImage())).bytes;
-    return bytes && createShareLink(pageUrl, settings, bytes, shape);
+    return bytes && createShareLink(pageUrl, settings, bytes, shapes);
   },
 });
 
@@ -179,7 +226,7 @@ if (brokenLink) {
   if (last) {
     Object.assign(settings, last);
     renderer.setImageFrame(settings.image);
-    thread = createThread();
+    threads = createThreads();
   }
 }
 
@@ -203,8 +250,8 @@ let readyImage: Uint8Array | null = null;
 /** 주소에 싣는 펜던트 주소. 그림이 있으면 줄여 둔 그림까지 함께 싣는다. 기본 펜던트면 # 없는 페이지 주소를 돌려준다. */
 function settingsUrl(): string {
   const pageUrl = location.href.split("#")[0];
-  const shape = keepsShape ? thread.points() : [];
-  const url = createShareLink(pageUrl, settings, usingBaseImage ? null : readyImage, shape);
+  const shapes = keepsShape ? threads.map((thread) => thread.points()) : [];
+  const url = createShareLink(pageUrl, settings, usingBaseImage ? null : readyImage, shapes);
   // # 없는 주소도 기본 펜던트로 열리므로 기본 상태에서는 # 뒤를 적지 않는다.
   return url === createShareLink(pageUrl, DEFAULT_SETTINGS, null, []) ? pageUrl : url;
 }
@@ -370,7 +417,7 @@ async function showStartImage(): Promise<void> {
 function showOwnPendant(): void {
   shared = null;
   Object.assign(settings, loadSettings() ?? structuredClone(DEFAULT_SETTINGS));
-  thread = createThread();
+  threads = createThreads();
   renderer.setImageFrame(settings.image);
   editor.refresh();
   showBrokenLink();
@@ -421,10 +468,10 @@ function showImageSaveError(): void {
  */
 async function openPendant(next: SharedPendant): Promise<void> {
   shared = next;
-  keepsShape = next.shape !== null;
+  keepsShape = next.shapes.some((shape) => shape !== null);
   Object.assign(settings, structuredClone(next.settings));
   renderer.setImageFrame(settings.image);
-  thread = createThread();
+  threads = createThreads();
   editor.refresh();
   hint.classList.remove("hidden");
   const image = next.image ? await openSharedImage(next.image).catch(() => null) : null;
@@ -450,7 +497,7 @@ async function resetAll(): Promise<void> {
   Object.assign(settings, structuredClone(DEFAULT_SETTINGS));
   renderer.setImageFrame(settings.image);
   // 지금 켠 휴대폰 흔들기는 그대로 두고 실만 처음 모양으로 놓는다.
-  thread = new Thread(settings.thread.start, settings.thread.end, settings.thread.length, settings.thread.thickness);
+  threads = createThreads();
   editor.refresh();
   usingBaseImage = true;
   onShareImageChange();
@@ -474,29 +521,31 @@ async function replaceImage(file: File): Promise<void> {
     editor.setStatus("Can't open this file. Use PNG, JPEG or WebP.");
     return;
   }
-  // 움직일 선을 빨간색으로 그린 그림이면 빨간 선을 지우고 그 자리에 실을 놓는다.
-  let redLine: RedLine | null = null;
+  // 움직일 선을 빨간색으로 그린 그림이면 빨간 선을 지우고 선마다 그 자리에 실을 놓는다.
+  let redLines: RedLines | null = null;
   let redLineProblem = "";
   try {
-    redLine = await traceRedLine(prepared.bitmap);
+    redLines = await traceRedLines(prepared.bitmap);
   } catch (error) {
     redLineProblem = error instanceof Error ? error.message : "Couldn't read the red line.";
   }
   if (version !== imageVersion) {
     prepared.bitmap.close();
-    redLine?.image.bitmap.close();
+    redLines?.image.bitmap.close();
     return;
   }
   editor.setStatus(redLineProblem);
-  const image = redLine?.image ?? prepared;
-  if (redLine) {
+  const image = redLines?.image ?? prepared;
+  if (redLines) {
     prepared.bitmap.close();
-    const { start, end, length, thickness } = redLine.thread;
-    Object.assign(settings.thread, redLine.thread);
-    thread = new Thread(start, end, length, thickness, redLine.shape);
-    settings.thread.length = thread.targetLength;
+    settings.threads = redLines.threads.map((line) => line.thread);
+    threads = redLines.threads.map((line) => new Thread(line.thread, line.shape));
+    threads.forEach((thread, index) => {
+      settings.threads[index].length = thread.targetLength;
+    });
+    selected = 0;
     keepsShape = true;
-    editor.setStatus("The red line is now the thread.");
+    editor.setStatus(threads.length === 1 ? "The red line is now the thread." : "The red lines are now threads.");
   }
   resetImageFrame();
   renderer.setImage(image.bitmap);
@@ -524,12 +573,12 @@ async function useBaseImage(): Promise<void> {
 // 흔들기 모드에서는 펜던트를 잡아 흔든다. 편집 모드에서는 실 손잡이나 실을 끌어 실을 휘고, 그 밖을 끌어 그림을 옮기고 키운다.
 let editing = false;
 let activePointer: number | null = null;
-/** 편집 모드에서 끌고 있는 실 손잡이 번호(Thread.handles 참고). 끌고 있지 않으면 null 이다. */
-let draggedHandle: number | null = null;
+/** 편집 모드에서 끌고 있는 실 손잡이. 끌고 있지 않으면 null 이다. */
+let dragged: HandlePick | null = null;
 /** 손가락이 손잡이 중심에서 떨어진 거리. 잡는 순간 손잡이가 손가락 밑으로 튀지 않게 한다. */
 let dragOffset: Vec2 = { x: 0, y: 0 };
-/** 마지막으로 누른 손잡이와 그 시각, 화면 자리. 같은 조절점을 빠르게 두 번 누르면 지운다. */
-let lastHandlePress = { handle: -1, time: -Infinity, x: 0, y: 0 };
+/** 마지막으로 누른 손잡이와 그 시각, 화면 자리. 같은 손잡이를 빠르게 두 번 누른 것을 알아본다. */
+let lastHandlePress = { thread: -1, handle: -1, time: -Infinity, x: 0, y: 0 };
 /** 편집 모드에서 그림을 잡은 손가락들의 펜던트 좌표. 한 손가락이면 옮기고, 두 손가락이면 벌린 만큼 키운다. */
 const imagePointers = new Map<number, Vec2>();
 
@@ -624,37 +673,63 @@ function moveImagePointer(pointerId: number, position: Vec2): void {
 }
 
 /**
- * 편집 모드에서 누른 자리의 실 손잡이 번호. 손잡이 밖이라도 실 위를 눌렀으면 그 자리에 조절점을 더해 그 번호를 돌려준다.
+ * 편집 모드에서 누른 자리의 실 손잡이. 손잡이 밖이라도 실 위를 눌렀으면 그 실의 그 자리에 조절점을 더해 돌려준다.
  * 실에서도 멀면 null 이다.
  */
-function pressThread(event: PointerEvent): number | null {
-  const handle = renderer.pickHandle(event.clientX, event.clientY, pendant, thread);
-  if (handle !== null) return handle;
-  if (!renderer.touchesThread(event.clientX, event.clientY, pendant, thread)) return null;
-  return thread.addHandle(pendantLocal(event));
+function pressThread(event: PointerEvent): HandlePick | null {
+  const picked = renderer.pickHandle(event.clientX, event.clientY, pendant, threads, selected);
+  if (picked) return picked;
+  const touched = renderer.touchedThread(event.clientX, event.clientY, pendant, threads);
+  if (touched === null) return null;
+  return { thread: touched, handle: threads[touched].addHandle(pendantLocal(event)) };
 }
 
-/** 같은 조절점을 빠르게 두 번 눌렀으면 지우고 true 를 돌려준다. 양 끝 고정점은 지우지 않는다. */
-function removeOnDoubleTap(handle: number, event: PointerEvent): boolean {
+/** 같은 손잡이를 빠르게 두 번 눌렀으면 조절점은 지우고, 양 끝은 풀거나 다시 고정한 뒤 true 를 돌려준다. */
+function handleDoubleTap(press: HandlePick, event: PointerEvent): boolean {
   const previous = lastHandlePress;
-  lastHandlePress = { handle, time: event.timeStamp, x: event.clientX, y: event.clientY };
+  lastHandlePress = { ...press, time: event.timeStamp, x: event.clientX, y: event.clientY };
   const tappedTwice =
-    handle === previous.handle &&
+    press.thread === previous.thread &&
+    press.handle === previous.handle &&
     event.timeStamp - previous.time < DOUBLE_TAP_MS &&
     Math.hypot(event.clientX - previous.x, event.clientY - previous.y) < DOUBLE_TAP_SLOP_PX;
-  if (!tappedTwice || !thread.removeHandle(handle)) return false;
+  if (!tappedTwice) return false;
   // 세 번째로 누른 것을 다시 두 번 누른 것으로 보지 않게 한다.
   lastHandlePress.handle = -1;
+  const thread = threads[press.thread];
+  const last = thread.handles().length - 1;
+  if (press.handle === 0 || press.handle === last) toggleEnd(press.thread, press.handle === 0 ? "start" : "end");
+  else thread.removeHandle(press.handle);
   return true;
 }
 
-/** 손잡이로 바꾼 실의 고정점과 길이를 설정에 적는다. 실 모양은 처음 옆선과 달라졌으므로 주소에 함께 싣는다. */
-function keepThreadEdit(): void {
-  settings.thread.start = thread.endPoint("start");
-  settings.thread.end = thread.endPoint("end");
-  settings.thread.length = thread.targetLength;
+/** 실의 which 끝을 풀거나 다시 고정한다. 한쪽 끝은 늘 고정돼 있어야 하고, 실이 팽팽하거나 두 끝이 너무 가까우면 고정하지 않는다. */
+function toggleEnd(index: number, which: ThreadEnd): void {
+  const thread = threads[index];
+  if (thread.loose === which) {
+    if (!thread.pin()) {
+      editor.setStatus("Can't pin here. The thread is too tight or the ends are too close.");
+      return;
+    }
+  } else if (!thread.loosen(which)) {
+    editor.setStatus("One end has to stay pinned.");
+    return;
+  }
+  editor.setStatus("");
+  settings.threads[index].loose = thread.loose;
+  keepThreadEdit(index);
+  syncUrl();
+}
+
+/** 손잡이로 바꾼 실의 끝과 길이를 설정에 적는다. 실 모양은 처음 옆선과 달라졌으므로 주소에 함께 싣는다. */
+function keepThreadEdit(index: number): void {
+  const thread = threads[index];
+  const threadSettings = settings.threads[index];
+  threadSettings.start = thread.endPoint("start");
+  threadSettings.end = thread.endPoint("end");
+  threadSettings.length = thread.targetLength;
   keepsShape = true;
-  // 고정점 사이 거리가 바뀌면 놓을 수 있는 실 길이도 바뀐다.
+  // 고정점 사이 거리가 바뀌거나 끝을 풀면 놓을 수 있는 실 길이도 바뀐다.
   editor.refresh();
 }
 
@@ -662,21 +737,25 @@ canvas.addEventListener("pointerdown", (event) => {
   if (activePointer !== null) return;
   if (editing) {
     // 그림을 잡고 있을 때 닿은 두 번째 손가락은 실 근처여도 그림을 함께 잡는다.
-    draggedHandle = imagePointers.size === 0 ? pressThread(event) : null;
-    if (draggedHandle === null) {
+    dragged = imagePointers.size === 0 ? pressThread(event) : null;
+    if (dragged === null) {
       imagePointers.set(event.pointerId, pendantLocal(event));
       canvas.setPointerCapture(event.pointerId);
       canvas.classList.add("dragging");
       return;
     }
-    if (removeOnDoubleTap(draggedHandle, event)) {
-      draggedHandle = null;
+    // 잡은 실을 편집 패널의 Length·Thickness 가 바꾸게 한다.
+    selected = dragged.thread;
+    editor.refresh();
+    if (handleDoubleTap(dragged, event)) {
+      dragged = null;
       return;
     }
+    const thread = threads[dragged.thread];
     const local = pendantLocal(event);
-    const handle = thread.handles()[draggedHandle];
+    const handle = thread.handles()[dragged.handle];
     dragOffset = { x: handle.x - local.x, y: handle.y - local.y };
-    thread.grab(draggedHandle);
+    thread.grab(dragged.handle, otherThreads(thread));
   } else {
     pendant.startGrab(renderer.toWorld(event.clientX, event.clientY));
     startShake(performance.now());
@@ -695,19 +774,19 @@ canvas.addEventListener("pointermove", (event) => {
     // 마우스가 손잡이나 실 위에 오면 커서로 잡을 수 있다는 걸 알린다.
     const overHandle =
       editing &&
-      (renderer.pickHandle(event.clientX, event.clientY, pendant, thread) !== null ||
-        renderer.touchesThread(event.clientX, event.clientY, pendant, thread));
+      (renderer.pickHandle(event.clientX, event.clientY, pendant, threads, selected) !== null ||
+        renderer.touchedThread(event.clientX, event.clientY, pendant, threads) !== null);
     canvas.classList.toggle("over-handle", overHandle);
     return;
   }
   if (event.pointerId !== activePointer) return;
-  if (draggedHandle === null) {
+  if (dragged === null) {
     pendant.moveGrab(renderer.toWorld(event.clientX, event.clientY));
     return;
   }
   const local = pendantLocal(event);
-  thread.dragTo({ x: local.x + dragOffset.x, y: local.y + dragOffset.y });
-  keepThreadEdit();
+  threads[dragged.thread].dragTo({ x: local.x + dragOffset.x, y: local.y + dragOffset.y });
+  keepThreadEdit(dragged.thread);
 });
 
 function release(event: PointerEvent): void {
@@ -722,11 +801,11 @@ function release(event: PointerEvent): void {
   if (event.pointerId !== activePointer) return;
   activePointer = null;
   canvas.classList.remove("dragging");
-  if (draggedHandle === null) {
+  if (dragged === null) {
     pendant.endGrab();
   } else {
-    draggedHandle = null;
-    thread.release();
+    threads[dragged.thread].release();
+    dragged = null;
     syncUrl();
   }
 }
@@ -833,10 +912,10 @@ function frame(now: number): void {
   while (accumulator >= STEP) {
     pendant.step(STEP);
     const hand = pendant.acceleration();
-    thread.step(STEP, { accel: { x: hand.x + phone.x, y: hand.y + phone.y }, gravity });
+    Thread.stepAll(threads, STEP, { accel: { x: hand.x + phone.x, y: hand.y + phone.y }, gravity });
     accumulator -= STEP;
   }
-  renderer.draw(pendant, thread, editing, draggedHandle);
+  renderer.draw(pendant, threads, editing, selected, dragged);
   capture.onFrame(now);
   requestAnimationFrame(frame);
 }

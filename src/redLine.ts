@@ -1,6 +1,6 @@
-import { MIN_END_GAP, type ThreadShape, type Vec2 } from "./config";
+import { MAX_THREADS, MIN_END_GAP, type ThreadShape, type Vec2 } from "./config";
 import type { PreparedImage } from "./imageStore";
-import { MAX_LENGTH, polylineLength, resample } from "./thread";
+import { MAX_LENGTH, MAX_TOTAL_POINTS, polylineLength, resample } from "./thread";
 
 /** 빨강이 초록·파랑 중 큰 값보다 이만큼 크면 빨간 선의 몸통으로 본다. */
 const RED_CORE = 80;
@@ -27,25 +27,31 @@ const EDGE_REACH = 5;
 const SMOOTH_REACH = 5;
 const SMOOTH_PASSES = 2;
 
-/** 그림에서 찾은 빨간 선 */
-export type RedLine = {
-  /** 빨간 선을 지운 그림 */
-  image: PreparedImage;
-  /** 빨간 선 자리에 놓을 실. 그림이 원을 꽉 채우는 처음 자리(가운데, 크기 1)에 있을 때의 원 기준 좌표다. */
+/** 빨간 선 하나 자리에 놓을 실 */
+type TracedLine = {
+  /** 그림이 원을 꽉 채우는 처음 자리(가운데, 크기 1)에 있을 때의 원 기준 좌표다. */
   thread: ThreadShape;
   /** 실 모양 점. 실 굵기 간격으로 놓았다. */
   shape: Vec2[];
+};
+
+/** 그림에서 찾은 빨간 선들 */
+export type RedLines = {
+  /** 빨간 선을 지운 그림 */
+  image: PreparedImage;
+  /** 선마다 놓을 실. 큰 선부터 놓는다. */
+  threads: TracedLine[];
 };
 
 /** 그림 안의 사각형 영역. 선 둘레만 계산하려고 잘라 낸다. */
 type Crop = { left: number; top: number; width: number; height: number };
 
 /**
- * 원 안에서 가장 큰 빨간 선을 찾아 실로 바꾼다. 선 중심을 따라 실 모양을, 선 굵기로 실 굵기를 정하고
- * 그림에서는 빨간 선을 지워 주변 색으로 메운다. 빨간 선이 검은 선을 덮고 지나간 자리는 검은 선을 다시 잇는다.
- * 빨간 선이 없거나 선이라 보기에 너무 굵거나 짧으면 null 이다. 선은 찾았지만 실로 놓을 수 없으면 까닭을 담아 오류를 던진다.
+ * 원 안의 빨간 선을 찾아 선마다 실로 바꾼다(eraseRedLine 참고).
+ * 빨간 선이 없거나 모두 선이라 보기에 너무 굵거나 짧으면 null 이다. 선은 찾았지만 실로 놓을 수 없거나
+ * 선이 MAX_THREADS 개보다 많으면 까닭을 담아 오류를 던진다.
  */
-export async function traceRedLine(source: ImageBitmap): Promise<RedLine | null> {
+export async function traceRedLines(source: ImageBitmap): Promise<RedLines | null> {
   const { width, height } = source;
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -57,13 +63,41 @@ export async function traceRedLine(source: ImageBitmap): Promise<RedLine | null>
   context.fillRect(0, 0, width, height);
   context.drawImage(source, 0, 0);
   const pixels = context.getImageData(0, 0, width, height);
-  const data = pixels.data;
 
   // 그림은 짧은 변이 원 지름에 맞게 가운데에 놓인다.
   const radius = Math.min(width, height) / 2;
-  const patch = largestRedPatch(pixels, radius);
-  if (patch.length === 0) return null;
+  const patches = redPatches(pixels, radius);
+  // 지운 자리를 다른 빨간 묶음의 색으로 메우지 않게 빨간 묶음의 픽셀을 모두 표시해 둔다.
+  const red = new Uint8Array(width * height);
+  for (const patch of patches) {
+    for (const index of patch) red[index] = 1;
+  }
+  const threads: TracedLine[] = [];
+  for (const patch of patches) {
+    const line = eraseRedLine(pixels, patch, red, radius);
+    if (line) threads.push(line);
+  }
+  if (threads.length === 0) return null;
+  if (threads.length > MAX_THREADS) throw new Error(`Draw up to ${MAX_THREADS} red lines.`);
+  // 실 점 수는 모양 점 수와 같다.
+  if (threads.reduce((sum, line) => sum + line.shape.length, 0) > MAX_TOTAL_POINTS) {
+    throw new Error("The red lines are too long together. Draw shorter or thicker ones.");
+  }
+  context.putImageData(pixels, 0, 0);
 
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("Couldn't save the image.");
+  return { image: { bitmap: await createImageBitmap(canvas), blob }, threads };
+}
+
+/**
+ * 빨간 묶음 patch 가 선이면 실로 바꾼다. 선 중심을 따라 실 모양을, 선 굵기로 실 굵기를 정하고
+ * pixels 에서는 빨간 선을 지워 주변 색으로 메운다. 빨간 선이 검은 선을 덮고 지나간 자리는 검은 선을 다시 잇는다.
+ * red 는 모든 빨간 묶음의 픽셀이고, 지운 자리를 이 픽셀의 색으로 메우지 않는다.
+ * 선이라 보기에 너무 굵거나 짧으면 그림을 그대로 두고 null 이다. 선이지만 실로 놓을 수 없으면 까닭을 담아 오류를 던진다.
+ */
+function eraseRedLine(pixels: ImageData, patch: number[], red: Uint8Array, radius: number): TracedLine | null {
+  const { width, height, data } = pixels;
   const crop = cropAround(patch, width, height, Math.ceil(radius * MAX_LINE_WIDTH) + EDGE_REACH * 4);
   const cropSize = crop.width * crop.height;
   /** 잘라 낸 영역의 픽셀 번호를 그림 전체의 픽셀 번호로 바꾼다. */
@@ -99,7 +133,7 @@ export async function traceRedLine(source: ImageBitmap): Promise<RedLine | null>
   for (const index of path) onPath[index] = 1;
   const fromPath = distanceTo(onPath, crop.width, crop.height).distance;
   if (skeleton.filter((index) => fromPath[index] > lineWidth).length > lineWidth * 2) {
-    throw new Error("Draw the red line as one stroke with two separate ends.");
+    throw new Error("Draw each red line as one stroke with two separate ends.");
   }
   // 위쪽 끝을 위 고정점으로 둔다.
   if (center[0].y > center[center.length - 1].y) center.reverse();
@@ -127,7 +161,7 @@ export async function traceRedLine(source: ImageBitmap): Promise<RedLine | null>
     distance <= EDGE_REACH || (distance <= lineWidth && redness(index) > RED_EDGE) ? 1 : 0,
   );
   const dark = erased.map((_, index) => (luma(index) < DARK_LUMA && redness(index) <= RED_EDGE ? 1 : 0));
-  const background = erased.map((value, index) => (value || dark[index] ? 0 : 1));
+  const background = erased.map((value, index) => (value || dark[index] || red[toImage(index)] ? 0 : 1));
   const nearestBackground = distanceTo(background, crop.width, crop.height).nearest;
   // 검은 선을 불렸다가 다시 깎으면(closing) 빨간 선이 끊어 놓은 검은 선이 이어진다.
   // 지운 띠의 폭(선 굵기와 양쪽 가장자리)을 양쪽에서 반씩 메울 만큼 불린다.
@@ -145,19 +179,14 @@ export async function traceRedLine(source: ImageBitmap): Promise<RedLine | null>
     }
     data[target + 3] = 255;
   }
-  context.putImageData(pixels, 0, 0);
-
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!blob) throw new Error("Couldn't save the image.");
-  return {
-    image: { bitmap: await createImageBitmap(canvas), blob },
-    thread: { start, end, length: polylineLength(shape), thickness },
-    shape,
-  };
+  return { thread: { start, end, length: polylineLength(shape), thickness, loose: null }, shape };
 }
 
-/** 원 안에서 8방향으로 이어진 빨간 픽셀 묶음 중 가장 큰 것의 픽셀 번호들. 원 밖은 케이스에 가려 보이지 않으므로 보지 않는다. */
-function largestRedPatch(pixels: ImageData, radius: number): number[] {
+/**
+ * 원 안에서 8방향으로 이어진 빨간 픽셀 묶음들의 픽셀 번호. 큰 묶음부터 놓는다. 원 밖은 케이스에 가려 보이지 않으므로 보지 않는다.
+ * 픽셀 수가 MIN_LINE_LENGTH 길이의 한 픽셀 굵기 선보다 적은 묶음은 선이 될 수 없어 뺀다.
+ */
+function redPatches(pixels: ImageData, radius: number): number[][] {
   const { width, height, data } = pixels;
   const red = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
@@ -168,7 +197,7 @@ function largestRedPatch(pixels: ImageData, radius: number): number[] {
       red[index] = inCircle && redness > RED_CORE ? 1 : 0;
     }
   }
-  let largest: number[] = [];
+  const patches: number[][] = [];
   for (let first = 0; first < red.length; first++) {
     if (!red[first]) continue;
     // 찾은 픽셀은 지워 가며 넓혀서 같은 묶음을 두 번 세지 않는다.
@@ -186,9 +215,9 @@ function largestRedPatch(pixels: ImageData, radius: number): number[] {
         patch.push(next);
       }
     }
-    if (patch.length > largest.length) largest = patch;
+    if (patch.length >= MIN_LINE_LENGTH * radius) patches.push(patch);
   }
-  return largest;
+  return patches.sort((a, b) => b.length - a.length);
 }
 
 const NEIGHBORS: Array<[number, number]> = [

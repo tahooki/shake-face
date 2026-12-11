@@ -1,11 +1,16 @@
-import { MAX_IMAGE_SCALE, MIN_IMAGE_SCALE, type Settings } from "./config";
+import { MAX_IMAGE_SCALE, MAX_THREADS, MIN_IMAGE_SCALE, type Settings, type ThreadShape } from "./config";
 
 type EditorOptions = {
   baseImageUrl: string;
-  /** 지금 고정점 사이에 놓을 수 있는 실 길이의 범위. 길이 슬라이더의 양 끝이 된다. */
+  /** Length·Thickness 슬라이더가 바꾸는 실의 설정. 편집 모드에서 마지막으로 잡은 실이다. */
+  selectedThread: () => ThreadShape;
+  /** 고른 실을 지금 놓을 수 있는 길이의 범위. 길이 슬라이더의 양 끝이 된다. */
   lengthRange: () => { min: number; max: number };
-  /** 실 길이나 굵기를 바꿨을 때 */
+  /** 고른 실의 길이나 굵기를 바꿨을 때 */
   onThreadChange: () => void;
+  onAddThread: () => void;
+  /** 고른 실을 뺀다. */
+  onRemoveThread: () => void;
   /** 그림 크기 슬라이더를 움직였을 때. 새 크기를 받는다. */
   onImageScale: (scale: number) => void;
   onReplaceImage: (file: File) => void;
@@ -16,7 +21,7 @@ type EditorOptions = {
 
 type Slider = {
   input: HTMLInputElement;
-  read: (settings: Settings) => number;
+  read: () => number;
   apply: (value: number) => void;
 };
 
@@ -32,7 +37,7 @@ export type Editor = {
   setShareSize: (text: string) => void;
 };
 
-/** 편집 패널의 슬라이더와 버튼을 설정과 동작에 잇는다. 실 끝 손잡이 끌기는 main.ts 에서 처리한다. */
+/** 편집 패널의 슬라이더와 버튼을 설정과 동작에 잇는다. 실 손잡이 끌기는 main.ts 에서 처리한다. */
 export function mountEditor(settings: Settings, options: EditorOptions): Editor {
   const panel = document.querySelector<HTMLElement>("#editor")!;
   const status = document.querySelector<HTMLElement>("#editor-status")!;
@@ -41,41 +46,45 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
   const fileInput = document.querySelector<HTMLInputElement>("#image-input")!;
   const lengthInput = document.querySelector<HTMLInputElement>("#length-input")!;
   const imageScaleInput = document.querySelector<HTMLInputElement>("#image-scale-input")!;
+  const addThreadButton = document.querySelector<HTMLButtonElement>("#thread-add")!;
+  const removeThreadButton = document.querySelector<HTMLButtonElement>("#thread-remove")!;
   // 크기는 배율이라 슬라이더는 log2 값으로 움직인다. 줄일 때와 키울 때 같은 거리를 끌면 같은 비율로 바뀐다.
   imageScaleInput.min = String(Math.log2(MIN_IMAGE_SCALE));
   imageScaleInput.max = String(Math.log2(MAX_IMAGE_SCALE));
   const sliders: Slider[] = [
     {
       input: lengthInput,
-      read: (s) => s.thread.length,
+      read: () => options.selectedThread().length,
       apply: (v) => {
-        settings.thread.length = v;
+        options.selectedThread().length = v;
         options.onThreadChange();
       },
     },
     {
       input: document.querySelector<HTMLInputElement>("#thickness-input")!,
-      read: (s) => s.thread.thickness,
+      read: () => options.selectedThread().thickness,
       apply: (v) => {
-        settings.thread.thickness = v;
+        options.selectedThread().thickness = v;
         options.onThreadChange();
       },
     },
     {
       input: imageScaleInput,
-      read: (s) => Math.log2(s.image.scale),
+      read: () => Math.log2(settings.image.scale),
       apply: (v) => options.onImageScale(2 ** v),
     },
   ];
 
   const refresh = (): void => {
-    // 고정점을 옮기거나 굵기를 바꾸면 놓을 수 있는 길이가 달라지므로 범위부터 맞춘다.
+    // 고정점을 옮기거나 굵기를 바꾸거나 다른 실을 고르면 놓을 수 있는 길이가 달라지므로 범위부터 맞춘다.
     const range = options.lengthRange();
     lengthInput.min = String(range.min);
     lengthInput.max = String(range.max);
     for (const slider of sliders) {
-      slider.input.value = String(slider.read(settings));
+      slider.input.value = String(slider.read());
     }
+    addThreadButton.disabled = settings.threads.length >= MAX_THREADS;
+    removeThreadButton.disabled = settings.threads.length <= 1;
   };
 
   for (const slider of sliders) {
@@ -95,6 +104,8 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
     if (file) options.onReplaceImage(file);
   });
   document.querySelector("#image-reset")!.addEventListener("click", options.onUseBaseImage);
+  addThreadButton.addEventListener("click", options.onAddThread);
+  removeThreadButton.addEventListener("click", options.onRemoveThread);
   document.querySelector("#thread-reset")!.addEventListener("click", options.onResetThread);
   document.querySelector("#edit-done")!.addEventListener("click", options.onDone);
   refresh();

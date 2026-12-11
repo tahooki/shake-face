@@ -27,9 +27,10 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "내 그림으로 바꾸기",
         paragraphs: [
           "아래 연필 버튼을 누르고 Image 옆 사진 버튼으로 그림을 골라요.",
-          "움직일 선만 빨간색으로 그려서 올리면 그 선이 그대로 실이 돼요. 선은 한 획으로, 양 끝이 떨어지게 그려요. Image 줄의 내려받기 버튼으로 받는 기본 그림에는 실 자리가 빨간 선으로 그려져 있어요. AI로 그릴 때는 '정사각형에 흰 바탕, 검은 선으로 그려 줘. 흔들릴 선 하나만 검은 선과 같은 굵기의 빨간 선으로 그려 줘'라고 하면 돼요.",
+          "움직일 선만 빨간색으로 그려서 올리면 그 선이 그대로 실이 돼요. 빨간 선은 네 개까지 그릴 수 있고 선마다 실이 하나씩 생겨요. 선은 한 획으로, 양 끝이 떨어지게 그려요. Image 줄의 내려받기 버튼으로 받는 기본 그림에는 실 자리가 빨간 선으로 그려져 있어요. AI로 그릴 때는 '정사각형에 흰 바탕, 검은 선으로 그려 줘. 흔들릴 선 하나만 검은 선과 같은 굵기의 빨간 선으로 그려 줘'라고 하면 돼요.",
           "실 위의 점을 끌면 실이 휘어요. 점이 없는 데는 실을 그냥 끌면 되고, 점을 두 번 누르면 지워져요.",
-          "양 끝의 큰 점을 끌면 실이 붙는 자리가 바뀌어요. 길이는 Length, 굵기는 Thickness로 맞춰요.",
+          "양 끝의 큰 점을 끌면 실이 붙는 자리가 바뀌어요. 큰 점을 두 번 누르면 그쪽 끝이 풀려서 실과 같이 움직이고, 다시 두 번 누르면 그 자리에 붙어요. 한쪽 끝은 늘 붙어 있어야 해요.",
+          "Thread 옆 + 버튼으로 실을 더하고, 휴지통 버튼으로 마지막에 만진 실을 빼요. Length와 Thickness도 마지막에 만진 실의 길이와 굵기를 바꿔요.",
         ],
       },
       gif: {
@@ -66,9 +67,10 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "Use your own picture",
         paragraphs: [
           "Tap the pencil at the bottom, then the photo button next to Image to pick a picture.",
-          'Draw the part you want to wiggle as one red line and upload the picture. The red line turns into the thread. Keep it one stroke with two separate ends. The base picture from the download button in the Image row has the thread drawn as a red line. To make one with AI, ask for something like "A square black line drawing on white. Draw only the line that should wiggle in red, as thick as the black lines."',
+          'Draw the part you want to wiggle as one red line and upload the picture. The red line turns into the thread. You can draw up to four red lines, and each one becomes its own thread. Keep each one stroke with two separate ends. The base picture from the download button in the Image row has the thread drawn as a red line. To make one with AI, ask for something like "A square black line drawing on white. Draw only the line that should wiggle in red, as thick as the black lines."',
           "Drag the dots on the thread to bend it. Between dots, just grab the thread. Tap a dot twice to remove it.",
-          "The bigger dots at either end move where the thread is pinned. Length and Thickness set how long and how thick the thread is.",
+          "The bigger dots at either end move where the thread is pinned. Tap one twice and that end comes loose and slides with the thread. Tap it twice again to pin it where it is. One end always stays pinned.",
+          "The + next to Thread adds a thread, and the trash button removes the one you touched last. Length and Thickness change that thread too.",
         ],
       },
       gif: {
@@ -105,9 +107,10 @@ const HELP_TEXT: Record<Language, HelpText> = {
         heading: "自分の絵に変える",
         paragraphs: [
           "下の鉛筆ボタンを押して、Image の横の写真ボタンから画像を選びます。",
-          "動かしたい線だけを赤で描いてアップロードすると、その線がそのまま糸になります。線は一筆で、両端を離して描いてください。Image の行のダウンロードボタンで保存できる基本の絵には、糸の位置が赤い線で描かれています。AIで描くなら「正方形、白い背景に黒い線で描いて。揺れる線1本だけ、黒い線と同じ太さの赤い線で描いて」と頼めばOKです。",
+          "動かしたい線だけを赤で描いてアップロードすると、その線がそのまま糸になります。赤い線は4本まで描けて、1本ごとに糸が1本できます。線は一筆で、両端を離して描いてください。Image の行のダウンロードボタンで保存できる基本の絵には、糸の位置が赤い線で描かれています。AIで描くなら「正方形、白い背景に黒い線で描いて。揺れる線1本だけ、黒い線と同じ太さの赤い線で描いて」と頼めばOKです。",
           "糸の上の点をドラッグすると糸が曲がります。点がないところは糸をそのままドラッグすればよくて、点を2回タップすると消えます。",
-          "両端の大きい点をドラッグすると、糸を留める位置が変わります。長さは Length、太さは Thickness で変えます。",
+          "両端の大きい点をドラッグすると、糸を留める位置が変わります。大きい点を2回タップするとその端が外れて糸と一緒に動き、もう一度2回タップするとその場所に留まります。片方の端はいつも留まっています。",
+          "Thread の横の + ボタンで糸を足し、ゴミ箱ボタンで最後に触った糸を消します。Length と Thickness も最後に触った糸の長さと太さを変えます。",
         ],
       },
       gif: {
