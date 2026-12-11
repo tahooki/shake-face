@@ -322,8 +322,11 @@ iOS Safari 시뮬레이터에서는 32만 자 링크를 열어 편집을 열고,
 
 - 이름은 Shake Face, 주소 이름은 `shake-face` 다. 화면과 메타데이터 글은 영어로 쓰고, 도움말 창만 KO·EN·JP 세 언어로 쓴다.
 - 브라우저 번역 제안은 띄우지 않는다(`<html translate="no">`, `<meta name="google" content="notranslate">`). 화면 글이 짧고, 도움말 창은 언어 버튼으로 직접 바꾼다.
-- 아이콘은 금속 테두리와 고리가 있는 펜던트 안에 검은 실 한 가닥이 코가 긴 옆얼굴을 그린 모양이다. 기본 그림 전체는 작은 크기에서 알아보기 어려워 실 하나만 남겼다.
-- `public/favicon.svg` 가 원본이다. `favicon-32.png` 는 투명 배경이고, `apple-touch-icon.png`(180px)·`icon-192.png`·`icon-512.png` 는 페이지 배경색(#efece6) 정사각형 위에 펜던트를 놓았다. iOS는 홈 화면 아이콘의 투명한 부분을 검게 채우기 때문이다. PNG는 SVG를 Chrome headless로 1024px로 그린 뒤 줄였다.
+- 아이콘은 고리가 달린 은색 테두리 펜던트 동그라미 안에 기본 그림의 두 사람이 껴안은 모습을 굵은 검은 선으로 넣은 그림이다.
+- 원본은 이미지 생성 도구로 만든 1254×1254px 투명 배경 PNG다. `base-face.png`(인물, 자세, 선 모양)와 `og-image.png`(펜던트 모양)를 참고 이미지로 주고, 작은 크기에서도 얼굴이 보이도록 선을 원본보다 굵고 단순하게, 글자·사슬·바깥 그림자 없이 흑백과 은색만 쓰도록 요청했다. 원은 가로 1056px, 세로 1054px다.
+- `apple-touch-icon.png`(180px)·`icon-192.png`·`icon-512.png` 는 고리를 포함한 펜던트 둘레에 8% 여백을 두고 페이지 배경색(#efece6) 정사각형 위에 놓은 불투명 PNG다. iOS는 홈 화면 아이콘의 투명한 부분을 검게 채우기 때문이다.
+- 브라우저 탭 아이콘 `favicon-32.png` 는 여백을 1%만 두고 펜던트 밖을 투명하게 둔다. 32px로 줄이면 선이 흐려져서 원본에서 검은 선을 반지름 10px만큼 굵게 한 뒤 줄였다. 이보다 굵게 하면 두 얼굴 선이 붙어 덩어리로 보였다.
+- 원본에서 아이콘을 만드는 작업은 Python(Pillow, OpenCV)으로 했다. 투명도를 곱한 값으로 줄여 가장자리에 흰 테두리가 생기지 않게 했다. 기본 그림을 바꾸면 아이콘도 다시 만든다.
 - `public/manifest.webmanifest` 는 홈 화면에 추가했을 때 이름 Shake Face, 시작 주소 `./`, 전체 화면(standalone)으로 연다.
 - `public/og-image.png`(1200×630)는 기본 그림 펜던트가 가만히 있는 실제 화면이다. 아래 버튼과 링크 버튼을 숨기고 2배 배율로 캡처한 뒤, 위아래 여백이 맞도록 25px 내려 줄였다.
 - 설명 글 "Shake the pendant and the thread that draws the face swings loose. Put in your own picture, move the thread, and share it as a link." 하나를 `description`, `og:description`, 매니페스트에 같이 쓴다.
@@ -347,7 +350,6 @@ shake-face/
     base-face.png        기본 이미지 원본
     base-face-red-line.png 기본 실 자리에 빨간 선을 그린 기본 이미지, 내려받기용
     base-face.webp       화면에 띄우는 기본 이미지
-    favicon.svg          아이콘 원본
     favicon-32.png       브라우저 탭 아이콘
     help-edit.webp       도움말 창의 편집 모드 손잡이 그림
     apple-touch-icon.png iOS 홈 화면 아이콘
