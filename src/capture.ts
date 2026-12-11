@@ -24,8 +24,7 @@ const FORMAT_STORAGE_KEY = "shake-face.record-format";
 type RecordState = "idle" | "preparing" | "armed" | "recording" | "encoding";
 type RecordFormat = "mp4" | "gif";
 
-/** 녹화 버튼에 적는 형식 이름과 버튼 설명 */
-const FORMAT_NAMES: Record<RecordFormat, string> = { mp4: "MP4", gif: "GIF" };
+/** 녹화 버튼 설명 */
 const RECORD_LABELS: Record<RecordFormat, string> = { mp4: "Record video", gif: "Record GIF" };
 
 /** 만드는 중인 MP4 영상 */
@@ -44,7 +43,7 @@ type CaptureOptions = {
   drawFrame: (context: CanvasRenderingContext2D, size: number) => void;
   /** 녹화 안내와 진행 상황을 보여 줄 문구 */
   hint: HTMLElement;
-  /** 녹화 버튼. 고른 형식 이름을 보여 준다. */
+  /** 녹화 버튼. 형식은 편집 패널에서 고른다. */
   recordButton: HTMLButtonElement;
   /** 편집 패널의 녹화 형식 선택(MP4, GIF) */
   formatInputs: HTMLInputElement[];
@@ -68,7 +67,6 @@ export type Capture = {
  */
 export function mountCapture(options: CaptureOptions): Capture {
   const { hint, recordButton, formatInputs, dialog } = options;
-  const recordLabel = recordButton.querySelector<HTMLElement>(".record-label")!;
   const preview = dialog.querySelector<HTMLImageElement>("#capture-preview")!;
   const previewVideo = dialog.querySelector<HTMLVideoElement>("#capture-video")!;
   const saveLink = dialog.querySelector<HTMLAnchorElement>("#capture-save")!;
@@ -104,10 +102,9 @@ export function mountCapture(options: CaptureOptions): Capture {
     options.drawFrame(context, size);
   }
 
-  /** 녹화 형식을 바꾸고 녹화 버튼과 편집 패널의 선택을 맞춘다. */
+  /** 녹화 형식을 바꾸고 녹화 버튼 설명과 편집 패널의 선택을 맞춘다. */
   function setFormat(next: RecordFormat): void {
     format = next;
-    recordLabel.textContent = FORMAT_NAMES[next];
     recordButton.setAttribute("aria-label", RECORD_LABELS[next]);
     recordButton.title = RECORD_LABELS[next];
     for (const input of formatInputs) input.checked = input.value === next;

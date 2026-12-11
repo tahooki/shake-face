@@ -121,14 +121,13 @@ body {
   cursor: default;
 }
 
-.record-label {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+.record-icon {
+  fill: #e5483d;
+  stroke: none;
 }
 
 .dock-button .cancel-icon,
-.dock-button.cancel .record-label {
+.dock-button.cancel .record-icon {
   display: none;
 }
 
@@ -551,10 +550,6 @@ body {
 .help-icon .icon {
   width: 18px;
   height: 18px;
-}
-
-.help-icon .record-label {
-  font-size: 11px;
 }
 
 .help-copy h3 {

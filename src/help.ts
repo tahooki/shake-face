@@ -35,7 +35,7 @@ const HELP_TEXT: Record<Language, HelpText> = {
       gif: {
         heading: "영상·GIF로 남기기",
         paragraphs: [
-          "녹화 버튼(MP4)을 누르고 펜던트를 잡아 흔들기 시작하면 그때부터 5초 동안 녹화돼요. 다 만들어지면 저장하거나 바로 공유할 수 있어요.",
+          "녹화 버튼을 누르고 펜던트를 잡아 흔들기 시작하면 그때부터 5초 동안 MP4 영상으로 녹화돼요. 다 만들어지면 저장하거나 바로 공유할 수 있어요.",
           "GIF로 받으려면 연필 버튼을 누르고 Recording에서 GIF를 골라요. 영상을 만들 수 없는 브라우저에서는 GIF로만 녹화돼요.",
         ],
       },
@@ -74,7 +74,7 @@ const HELP_TEXT: Record<Language, HelpText> = {
       gif: {
         heading: "Record a video or GIF",
         paragraphs: [
-          "Press the record button (MP4), then grab the pendant and shake. Recording starts right then and runs for 5 seconds. When it's done, save it or share it.",
+          "Press the record button, then grab the pendant and shake. Recording starts right then and runs for 5 seconds as an MP4 video. When it's done, save it or share it.",
           "For a GIF, tap the pencil and pick GIF under Recording. Browsers that can't make videos record GIFs only.",
         ],
       },
@@ -113,7 +113,7 @@ const HELP_TEXT: Record<Language, HelpText> = {
       gif: {
         heading: "動画・GIFで残す",
         paragraphs: [
-          "録画ボタン(MP4)を押してからペンダントをつかんで振ると、そこから5秒間録画します。できたら保存もシェアもできます。",
+          "録画ボタンを押してからペンダントをつかんで振ると、そこから5秒間MP4動画で録画します。できたら保存もシェアもできます。",
           "GIFにしたいときは鉛筆ボタンを押して、Recording で GIF を選びます。動画を作れないブラウザではGIFだけで録画します。",
         ],
       },
