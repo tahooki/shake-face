@@ -3,6 +3,7 @@ import {
   MAX_IMAGE_SCALE,
   MAX_THREADS,
   MIN_IMAGE_SCALE,
+  TEMPLATES,
   endsFit,
   type Settings,
   type ThreadEnd,
@@ -12,7 +13,9 @@ import {
 import type { EncodeRequest, EncodeResult } from "./shareEncoder";
 
 /** 지금 주소와 공유 링크 # 뒤의 시작. 데이터 형식을 바꾸면 번호를 올린다. */
-const LINK_PREFIX = "#v3.";
+const LINK_PREFIX = "#v4.";
+/** 템플릿 번호가 없던 형식. 템플릿이 생기기 전에 보낸 링크를 계속 열 수 있게 읽기만 한다. */
+const LINK_PREFIX_V3 = "#v3.";
 /** 실이 하나뿐이던 형식. 예전에 보낸 링크를 계속 열 수 있게 읽기만 한다. */
 const LINK_PREFIX_V2 = "#v2.";
 /** 실 모양을 담기 전 형식. 읽기만 한다. */
@@ -23,7 +26,7 @@ const SHAPE_STEP = 2 / 254;
 /**
  * #v2 링크 안에서 실 모양을 담은 형식의 번호. 이 자리에 있던 예전 그림 종류(0, 1)와 겹치지 않는다.
  * 형식 2는 점을 0.03 간격으로 줄이고 좌표를 1바이트로 담아서, 매끈하게 다듬은 실이 링크로 열면 구불구불해졌다.
- * 형식 3은 실의 점을 모두 담고 좌표를 2바이트로 담는다. #v3 링크도 점을 이렇게 담는다.
+ * 형식 3은 실의 점을 모두 담고 좌표를 2바이트로 담는다. #v3·#v4 링크도 점을 이렇게 담는다.
  */
 const SHAPE_VERSION = 3;
 const SHAPE_VERSION_COARSE = 2;
@@ -86,7 +89,7 @@ const HEADER_SIZE_V1 = VERSION_OFFSET + 1;
 
 export type SharedPendant = {
   settings: Settings;
-  /** 링크에 담긴 그림 파일. null 이면 기본 그림이다. 이미 링크용으로 줄인 파일이라 다시 보낼 때도 그대로 싣는다. */
+  /** 링크에 담긴 그림 파일. null 이면 템플릿 그림이다. 이미 링크용으로 줄인 파일이라 다시 보낼 때도 그대로 싣는다. */
   image: Uint8Array<ArrayBuffer> | null;
   /** 실마다 링크에 담긴 실 모양. settings.threads 와 순서가 같다. 모양이 없는 실은 처음 옆선 모양에서 시작한다. */
   shapes: Array<Vec2[] | null>;
@@ -201,11 +204,13 @@ export function createShareLink(pageUrl: string, settings: Settings, image: Uint
  * 모르는 사람이 만든 링크도 열리므로, 잘렸거나 값이 맞지 않으면 오류를 던진다.
  */
 export function readShareLink(hash: string): SharedPendant | null {
-  const prefix = [LINK_PREFIX, LINK_PREFIX_V2, LINK_PREFIX_V1].find((start) => hash.startsWith(start));
+  const prefix = [LINK_PREFIX, LINK_PREFIX_V3, LINK_PREFIX_V2, LINK_PREFIX_V1].find((start) => hash.startsWith(start));
   if (!prefix) return null;
   const bytes = fromBase64Url(hash.slice(prefix.length));
   const { settings, shapes, imageKind, imageStart } =
-    prefix === LINK_PREFIX ? readHeader(bytes) : readSingleThreadHeader(bytes, prefix === LINK_PREFIX_V1);
+    prefix === LINK_PREFIX || prefix === LINK_PREFIX_V3
+      ? readHeader(bytes, prefix === LINK_PREFIX)
+      : readSingleThreadHeader(bytes, prefix === LINK_PREFIX_V1);
   const image = bytes.subarray(imageStart);
   if (imageKind === 0 && image.length === 0) return { settings, image: null, shapes };
   if (imageKind === 1 && image.length > 0) {
@@ -216,8 +221,11 @@ export function readShareLink(hash: string): SharedPendant | null {
   throw new Error("Unknown image data.");
 }
 
-/** #v3 링크의 그림 파일 앞부분을 읽는다. 바이트 순서는 encodeHeader 를 따른다. */
-function readHeader(bytes: Uint8Array<ArrayBuffer>): LinkHeader {
+/**
+ * #v4·#v3 링크의 그림 파일 앞부분을 읽는다. 바이트 순서는 encodeHeader 를 따른다.
+ * withTemplate 이 false 면 템플릿 번호가 없던 #v3 링크다.
+ */
+function readHeader(bytes: Uint8Array<ArrayBuffer>, withTemplate: boolean): LinkHeader {
   const view = new DataView(bytes.buffer);
   let offset = 0;
   /** 다음 size 바이트의 자리. 모자라면 링크가 잘린 것이다. */
@@ -251,8 +259,11 @@ function readHeader(bytes: Uint8Array<ArrayBuffer>): LinkHeader {
     threads.push(thread);
     shapes.push(shape);
   }
+  // #v3 링크는 템플릿이 생기기 전 형식이라 기본 템플릿이다.
+  const template = withTemplate ? view.getUint8(take(1)) : 0;
+  if (!TEMPLATES[template]) throw new Error("Unknown template.");
   const imageKind = view.getUint8(take(1));
-  return { settings: { threads, image }, shapes, imageKind, imageStart: offset };
+  return { settings: { template, threads, image }, shapes, imageKind, imageStart: offset };
 }
 
 /** 실이 하나뿐이던 #v1·#v2 링크의 그림 파일 앞부분을 읽는다. legacy 면 #v1 이다. */
@@ -282,7 +293,8 @@ function readSingleThreadHeader(bytes: Uint8Array<ArrayBuffer>, legacy: boolean)
   if (bytes.length < headerSize + shapeSize) throw new Error("The link is cut off.");
   const shape = shapeSize === 0 ? null : decodeShape(view, headerSize, shapeCount, version);
   return {
-    settings: { threads: [thread], image: { x: values[6], y: values[7], scale: values[8] } },
+    // 템플릿이 생기기 전 링크라 기본 템플릿이다.
+    settings: { template: 0, threads: [thread], image: { x: values[6], y: values[7], scale: values[8] } },
     shapes: [shape],
     imageKind,
     imageStart: headerSize + shapeSize,
@@ -366,9 +378,9 @@ export function mountLinkShare(options: LinkShareOptions): void {
 }
 
 /**
- * 그림 자리와 실들, 그림 종류를 #v3 링크 앞부분 바이트로 적는다. 값마다 정해 둔 범위 안에서 2바이트 정수 하나로 줄여 적는다.
+ * 그림 자리와 실들, 템플릿 번호, 그림 종류를 #v4 링크 앞부분 바이트로 적는다. 값마다 정해 둔 범위 안에서 2바이트 정수 하나로 줄여 적는다.
  * 그림 가운데 x·y와 그림 크기, 실 수 1바이트, 실마다 [위·아래 끝 x·y, 길이, 굵기, 풀린 끝 1바이트, 모양 점 수 1바이트(255 는 모양 없음), 점마다 x·y],
- * 그림 종류 1바이트 순서다.
+ * 템플릿 번호 1바이트, 그림 종류 1바이트 순서다.
  */
 function encodeHeader(settings: Settings, shapes: Vec2[][], imageKind: number): Uint8Array {
   const bytes: number[] = [];
@@ -396,7 +408,7 @@ function encodeHeader(settings: Settings, shapes: Vec2[][], imageKind: number): 
     bytes.push(LOOSE_ENDS.indexOf(thread.loose), points.length === 0 ? SHAPE_NONE : points.length);
     points.forEach(writePoint);
   });
-  bytes.push(imageKind);
+  bytes.push(settings.template, imageKind);
   return Uint8Array.from(bytes);
 }
 

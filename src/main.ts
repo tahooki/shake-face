@@ -3,8 +3,10 @@ import {
   DEFAULT_SETTINGS,
   MAX_IMAGE_SCALE,
   MIN_IMAGE_SCALE,
+  TEMPLATES,
   loadSettings,
   saveSettings,
+  type PendantTemplate,
   type ThreadEnd,
   type Vec2,
 } from "./config";
@@ -27,6 +29,7 @@ import {
   type ShareImage,
   type SharedPendant,
 } from "./share";
+import { mountTemplateBar } from "./templateBar";
 import { STATIC_FRICTION, Thread, placeNewThread } from "./thread";
 
 /** 물리 계산 간격. 실이 자기 자신을 뚫고 지나가지 않도록 화면 주사율보다 촘촘하게 계산한다. */
@@ -46,13 +49,6 @@ const MOTION_TIMEOUT_MS = 100;
 /** 같은 손잡이를 이 시간 안에 이 거리 안에서 두 번 누르면 조절점은 지우고 끝은 풀거나 고정한다. */
 const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_SLOP_PX = 24;
-/** 화면에 띄우는 기본 그림. 원본 PNG(188KB)를 WebP 품질 90(41KB)으로 줄였다. */
-const BASE_IMAGE_URL = `${import.meta.env.BASE_URL}base-face.webp`;
-/**
- * 내려받기 버튼은 그림을 고쳐 다시 올릴 수 있게 PNG를 준다. 버튼을 누를 때만 받는다.
- * 기본 실 자리에 빨간 선을 그린 그림이라 그대로 올리면 빨간 선이 기본 실과 거의 같은 자리의 실이 된다.
- */
-const BASE_IMAGE_DOWNLOAD_URL = `${import.meta.env.BASE_URL}base-face-red-line.png`;
 
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
 const dock = document.querySelector<HTMLElement>("#dock")!;
@@ -62,10 +58,12 @@ const editorPanel = document.querySelector<HTMLElement>("#editor")!;
 const photoButton = document.querySelector<HTMLButtonElement>("#photo-save")!;
 const recordButton = document.querySelector<HTMLButtonElement>("#record-open")!;
 const motionButton = document.querySelector<HTMLButtonElement>("#motion-toggle")!;
-/** 편집 패널 안의 시작 버튼. 주소를 지우고 기본 그림으로 돌아간다. */
+/** 편집 패널 안의 시작 버튼. 지금 템플릿의 그림과 실로 처음부터 시작한다. */
 const startOverButton = document.querySelector<HTMLButtonElement>("#edit-start-over")!;
 const linkButton = document.querySelector<HTMLButtonElement>("#link-open")!;
 const helpButton = document.querySelector<HTMLButtonElement>("#help-open")!;
+/** 화면 왼쪽의 템플릿 버튼 묶음 */
+const templateNav = document.querySelector<HTMLElement>("#templates")!;
 const captureDialog = document.querySelector<HTMLDialogElement>("#capture-dialog")!;
 const linkDialog = document.querySelector<HTMLDialogElement>("#link-dialog")!;
 const helpDialog = document.querySelector<HTMLDialogElement>("#help-dialog")!;
@@ -93,12 +91,17 @@ let selected = 0;
 /** 펜던트 안의 실들. settings.threads 와 순서가 같다. */
 let threads = createThreads();
 
-/** settings.threads 로 실들을 새로 놓고 첫 실을 고른다. */
+/** 지금 펜던트를 시작한 템플릿 */
+function currentTemplate(): PendantTemplate {
+  return TEMPLATES[settings.template];
+}
+
+/** settings.threads 로 실들을 새로 놓고 첫 실을 고른다. 모양을 모르는 실은 템플릿 그림의 옆선 모양으로 놓는다. */
 function createThreads(): Thread[] {
   selected = 0;
   return settings.threads.map((threadSettings, index) => {
     // 링크로 받은 실 모양이 있으면 그 모양에서 시작한다.
-    const created = new Thread(threadSettings, shared?.shapes[index] ?? undefined);
+    const created = new Thread(threadSettings, shared?.shapes[index] ?? undefined, currentTemplate().profiles?.[index]);
     // 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
     threadSettings.length = created.targetLength;
     return created;
@@ -125,9 +128,9 @@ function applyThreadSettings(): void {
   syncUrl();
 }
 
-/** 실을 기본 실 하나로 되돌린다. 처음 옆선 모양이 되므로 주소에 실 모양을 적지 않는다. */
+/** 실을 템플릿의 실로 되돌린다. 처음 옆선 모양이 되므로 주소에 실 모양을 적지 않는다. */
 function resetThreads(): void {
-  settings.threads = structuredClone(DEFAULT_SETTINGS.threads);
+  settings.threads = structuredClone(currentTemplate().settings.threads);
   threads = createThreads();
   keepsShape = false;
   syncUrl();
@@ -162,7 +165,7 @@ function removeThread(): void {
 }
 
 const editor = mountEditor(settings, {
-  baseImageUrl: BASE_IMAGE_DOWNLOAD_URL,
+  baseImageUrl: () => currentTemplate().redLinePicture,
   selectedThread: () => settings.threads[selected],
   lengthRange: () => ({
     min: threads[selected].minLength(),
@@ -195,6 +198,7 @@ const capture = mountCapture({
     photoButton.hidden = active;
     linkButton.hidden = active;
     helpButton.hidden = active;
+    templateNav.hidden = active;
   },
 });
 
@@ -213,6 +217,14 @@ mountLinkShare({
 });
 
 mountHelp({ button: helpButton, dialog: helpDialog });
+
+// 템플릿을 누르면 그 템플릿의 그림과 실로 처음부터 시작한다. 지금 펜던트는 바로 바뀐다.
+const templateBar = mountTemplateBar(templateNav, (index) => void resetAll(index));
+
+/** 템플릿 버튼 중 지금 띄운 템플릿 그림의 버튼을 눌린 상태로 둔다. 올린 그림을 띄우고 있으면 어느 버튼도 누르지 않는다. */
+function markCurrentTemplate(): void {
+  templateBar.setCurrent(usingBaseImage ? settings.template : null);
+}
 
 if (brokenLink) showBrokenLink();
 
@@ -272,7 +284,7 @@ function syncUrl(): void {
 window.addEventListener("hashchange", () => {
   const next = readShareLink(location.hash);
   if (next) void openPendant(next);
-  else if (location.hash === "" || location.hash === "#") void resetAll();
+  else if (location.hash === "" || location.hash === "#") void resetAll(0);
 });
 
 /**
@@ -306,7 +318,7 @@ function resetImageFrame(): void {
 
 // 그림은 불러오는 데 시간이 걸리므로, 늦게 끝난 이전 요청이 나중에 고른 그림을 덮지 않게 요청마다 번호를 매긴다.
 let imageVersion = 0;
-/** 기본 그림을 띄우고 있으면 true 다. 공유 링크에 그림을 담을지를 정한다. */
+/** 템플릿 그림을 띄우고 있으면 true 다. 공유 링크에 그림을 담을지를 정한다. */
 let usingBaseImage = true;
 
 /**
@@ -401,10 +413,11 @@ async function showStartImage(): Promise<void> {
     const saved = await loadCustomImage().catch(() => undefined);
     custom = saved ? await createImageBitmap(saved).catch(() => null) : null;
   }
-  // 기본 그림도 못 불러오면 빈 카드 위에서 실만 흔든다.
-  const image = custom ?? (await loadBaseImage(BASE_IMAGE_URL).catch(() => null));
+  // 템플릿 그림도 못 불러오면 빈 카드 위에서 실만 흔든다.
+  const image = custom ?? (await loadBaseImage(currentTemplate().picture).catch(() => null));
   if (version === imageVersion) {
     usingBaseImage = custom === null;
+    markCurrentTemplate();
     if (shared?.image) {
       useReceivedImage(shared.image);
     } else {
@@ -477,6 +490,7 @@ async function openPendant(next: SharedPendant): Promise<void> {
   hint.classList.remove("hidden");
   const image = next.image ? await openSharedImage(next.image).catch(() => null) : null;
   usingBaseImage = image === null;
+  markCurrentTemplate();
   if (image) {
     renderer.setImage(image);
     useReceivedImage(next.image!);
@@ -484,30 +498,33 @@ async function openPendant(next: SharedPendant): Promise<void> {
   } else {
     onShareImageChange();
     void clearCustomImage().catch(() => undefined);
-    showImage(++imageVersion, await loadBaseImage(BASE_IMAGE_URL).catch(() => null));
+    showImage(++imageVersion, await loadBaseImage(currentTemplate().picture).catch(() => null));
   }
   editor.setStatus(next.image && !image ? "Couldn't open the photo in this link." : "");
   lastUrl = location.href;
   syncUrl();
 }
 
-/** 처음 상태로 되돌린다. 주소의 # 뒤를 지우고 기본 그림과 처음 실 모양으로 다시 시작한다. */
-async function resetAll(): Promise<void> {
+/**
+ * template 번 템플릿의 그림과 처음 실 모양으로 다시 시작한다. 주소도 그 펜던트로 고치고, 기본 템플릿이면 # 뒤를 지운다.
+ */
+async function resetAll(template: number): Promise<void> {
   shared = null;
   keepsShape = false;
-  Object.assign(settings, structuredClone(DEFAULT_SETTINGS));
+  Object.assign(settings, structuredClone(TEMPLATES[template].settings));
   renderer.setImageFrame(settings.image);
   // 지금 켠 휴대폰 흔들기는 그대로 두고 실만 처음 모양으로 놓는다.
   threads = createThreads();
   editor.refresh();
   usingBaseImage = true;
+  markCurrentTemplate();
   onShareImageChange();
   void clearCustomImage().catch(() => undefined);
   hint.textContent = "Grab and shake";
   hint.classList.remove("hidden");
   lastUrl = "";
   syncUrl();
-  showImage(++imageVersion, await loadBaseImage(BASE_IMAGE_URL).catch(() => null));
+  showImage(++imageVersion, await loadBaseImage(currentTemplate().picture).catch(() => null));
 }
 
 async function replaceImage(file: File): Promise<void> {
@@ -551,6 +568,7 @@ async function replaceImage(file: File): Promise<void> {
   resetImageFrame();
   renderer.setImage(image.bitmap);
   usingBaseImage = false;
+  markCurrentTemplate();
   onShareImageChange();
   await saveCustomImage(image.blob).catch(() => {
     editor.setStatus("Couldn't save the image. It will be gone after reload.");
@@ -562,11 +580,12 @@ async function useBaseImage(): Promise<void> {
   editor.setStatus("");
   resetImageFrame();
   usingBaseImage = true;
+  markCurrentTemplate();
   onShareImageChange();
   void clearCustomImage().catch(() => {
     editor.setStatus("Couldn't remove the image. It will be back after reload.");
   });
-  const base = await loadBaseImage(BASE_IMAGE_URL).catch(() => null);
+  const base = await loadBaseImage(currentTemplate().picture).catch(() => null);
   if (!base && version === imageVersion) editor.setStatus("Couldn't load the base image.");
   showImage(version, base);
 }
@@ -619,7 +638,7 @@ function preloadLibraries(): void {
   startShareEncoder();
 }
 
-startOverButton.addEventListener("click", () => void resetAll());
+startOverButton.addEventListener("click", () => void resetAll(settings.template));
 
 function setEditing(next: boolean): void {
   if (next) keepSharedPendant();
@@ -629,6 +648,7 @@ function setEditing(next: boolean): void {
   dock.hidden = next;
   linkButton.hidden = next;
   helpButton.hidden = next;
+  templateNav.hidden = next;
   editor.setOpen(next);
   canvas.classList.toggle("editing", next);
   updateLayout();

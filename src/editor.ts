@@ -1,7 +1,8 @@
 import { MAX_IMAGE_SCALE, MAX_THREADS, MIN_IMAGE_SCALE, type Settings, type ThreadShape } from "./config";
 
 type EditorOptions = {
-  baseImageUrl: string;
+  /** 내려받기 버튼이 주는 그림. 지금 템플릿의 실 자리에 빨간 선을 그린 그림이다. */
+  baseImageUrl: () => string;
   /** Length·Thickness 슬라이더가 바꾸는 실의 설정. 편집 모드에서 마지막으로 잡은 실이다. */
   selectedThread: () => ThreadShape;
   /** 고른 실을 지금 놓을 수 있는 길이의 범위. 길이 슬라이더의 양 끝이 된다. */
@@ -48,6 +49,7 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
   const imageScaleInput = document.querySelector<HTMLInputElement>("#image-scale-input")!;
   const addThreadButton = document.querySelector<HTMLButtonElement>("#thread-add")!;
   const removeThreadButton = document.querySelector<HTMLButtonElement>("#thread-remove")!;
+  const downloadLink = document.querySelector<HTMLAnchorElement>("#image-download")!;
   // 크기는 배율이라 슬라이더는 log2 값으로 움직인다. 줄일 때와 키울 때 같은 거리를 끌면 같은 비율로 바뀐다.
   imageScaleInput.min = String(Math.log2(MIN_IMAGE_SCALE));
   imageScaleInput.max = String(Math.log2(MAX_IMAGE_SCALE));
@@ -85,6 +87,8 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
     }
     addThreadButton.disabled = settings.threads.length >= MAX_THREADS;
     removeThreadButton.disabled = settings.threads.length <= 1;
+    // 템플릿을 바꾸면 내려받을 그림도 바뀐다.
+    downloadLink.href = options.baseImageUrl();
   };
 
   for (const slider of sliders) {
@@ -95,7 +99,6 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
     });
   }
 
-  document.querySelector<HTMLAnchorElement>("#image-download")!.href = options.baseImageUrl;
   document.querySelector("#image-replace")!.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", () => {
     const file = fileInput.files?.[0];

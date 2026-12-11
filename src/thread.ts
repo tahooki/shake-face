@@ -1,4 +1,4 @@
-import { MIN_END_GAP, type ThreadEnd, type ThreadShape, type Vec2 } from "./config";
+import { MIN_END_GAP, type Profile, type ThreadEnd, type ThreadShape, type Vec2 } from "./config";
 
 /** 펜던트의 움직임. 길이 단위는 펜던트 반지름이다. */
 export type FrameMotion = {
@@ -75,11 +75,11 @@ type Grab = {
 };
 
 /**
- * 처음 놓을 얼굴 옆선 모양. u 는 두 고정점을 잇는 선 위의 위치로 위 고정점이 0, 아래 고정점이 1이다. v 는 두 고정점을 잇는 선에서 바깥쪽으로 나온 정도이고 음수면 안쪽이다.
+ * 기본 그림에서 처음 놓을 얼굴 옆선 모양. u, v 는 Profile 을 따른다. 템플릿이 옆선 모양을 따로 주지 않으면 이 모양을 쓴다.
  * 기본 그림에서 비워 둔 왼쪽 인물의 코, 윗입술, 벌린 입으로 이어지는 S자 선을 기본 고정점 기준으로 옮겼다. 코는 바깥쪽으로 나오고 입은 C자로 안쪽에 말려 들어간다.
  * 실제 크기는 실 길이에 맞춰 v 를 늘리거나 줄여 정한다. v 는 원 밖으로 나가지 않는 데까지만 늘린다.
  */
-const PROFILE_TEMPLATE: Array<[u: number, v: number]> = [
+const PROFILE_TEMPLATE: Profile = [
   [0, 0],
   [0.026, 0.043],
   [0.065, 0.109],
@@ -155,9 +155,9 @@ export class Thread {
 
   /**
    * points 를 주면 그 모양으로 놓는다. 링크에 담긴 실 모양이 그렇다. 풀린 끝은 그 모양의 끝 점에 놓인다.
-   * 주지 않으면 두 끝 사이에 처음 옆선 모양을 길이에 맞춰 놓는다.
+   * 주지 않으면 두 끝 사이에 profile 옆선 모양을 길이에 맞춰 놓는다. 템플릿마다 그 그림의 옆선 모양을 넘긴다.
    */
-  constructor(settings: ThreadShape, points?: Vec2[]) {
+  constructor(settings: ThreadShape, points?: Vec2[], profile: Profile = PROFILE_TEMPLATE) {
     const { start, end, length, thickness, loose } = settings;
     this.start = { ...start };
     this.end = { ...end };
@@ -173,11 +173,11 @@ export class Thread {
     // 원 밖으로 나가는 옆선을 테두리로 밀어 넣으면 실이 제 몸을 가로지른 채 시작해 다시 풀리지 않으므로,
     // 옆선이 원 안에 들어가는 길이까지만 쓴다.
     const outward = outwardNormal(start, end);
-    const longest = Math.min(MAX_LENGTH, longestProfile(start, end, outward, this.rimLimit()));
+    const longest = Math.min(MAX_LENGTH, longestProfile(profile, start, end, outward, this.rimLimit()));
     // 풀린 끝이 있어도 처음 옆선 모양은 두 끝 사이에 놓으므로 두 끝을 고정한 실의 최소 길이를 쓴다.
     const shortest = Math.hypot(end.x - start.x, end.y - start.y) * MIN_SLACK;
     this.length = Math.min(Math.max(length, shortest), longest);
-    this.layOut(profilePoints(start, end, outward, this.length, this.rimLimit()));
+    this.layOut(profilePoints(profile, start, end, outward, this.length, this.rimLimit()));
   }
 
   get count(): number {
@@ -870,11 +870,11 @@ function outwardNormal(start: Vec2, end: Vec2): Vec2 {
   return pointsAway ? normal : { x: -normal.x, y: -normal.y };
 }
 
-/** 두 고정점 사이의 옆선 모양. 템플릿의 v 에 bulge 를 곱한 만큼 얼굴 바깥쪽으로 내민다. */
-function profileLine(start: Vec2, end: Vec2, outward: Vec2, bulge: number): Vec2[] {
+/** 두 고정점 사이의 옆선 모양. profile 의 v 에 bulge 를 곱한 만큼 얼굴 바깥쪽으로 내민다. */
+function profileLine(profile: Profile, start: Vec2, end: Vec2, outward: Vec2, bulge: number): Vec2[] {
   const span = Math.hypot(end.x - start.x, end.y - start.y);
   return smooth(
-    PROFILE_TEMPLATE.map(([u, v]) => ({
+    profile.map(([u, v]) => ({
       x: start.x + (end.x - start.x) * u + outward.x * v * bulge * span,
       y: start.y + (end.y - start.y) * u + outward.y * v * bulge * span,
     })),
@@ -883,12 +883,12 @@ function profileLine(start: Vec2, end: Vec2, outward: Vec2, bulge: number): Vec2
 
 /**
  * 옆선 모양이 반지름 rim 인 원 안에 들어가는 가장 큰 bulge.
- * 모서리를 깎은 선은 템플릿 점들 사이에 놓이므로 템플릿 점이 모두 원 안에 있으면 선 전체가 원 안에 있다.
+ * 모서리를 깎은 선은 profile 점들 사이에 놓이므로 profile 점이 모두 원 안에 있으면 선 전체가 원 안에 있다.
  */
-function largestBulge(start: Vec2, end: Vec2, outward: Vec2, rim: number): number {
+function largestBulge(profile: Profile, start: Vec2, end: Vec2, outward: Vec2, rim: number): number {
   const span = Math.hypot(end.x - start.x, end.y - start.y);
   let largest = Infinity;
-  for (const [u, v] of PROFILE_TEMPLATE) {
+  for (const [u, v] of profile) {
     if (v === 0) continue;
     // 고정점을 잇는 선 위의 점 c 에서 v 쪽(바깥이나 안)으로 reach 만큼 가면 원에 닿는다. |c + reach·방향| = rim 을 푼 값이다.
     const side = Math.sign(v);
@@ -902,23 +902,23 @@ function largestBulge(start: Vec2, end: Vec2, outward: Vec2, rim: number): numbe
 }
 
 /** 두 고정점 사이에 원 안으로 놓을 수 있는 가장 긴 옆선의 길이 */
-function longestProfile(start: Vec2, end: Vec2, outward: Vec2, rim: number): number {
-  return polylineLength(profileLine(start, end, outward, largestBulge(start, end, outward, rim)));
+function longestProfile(profile: Profile, start: Vec2, end: Vec2, outward: Vec2, rim: number): number {
+  return polylineLength(profileLine(profile, start, end, outward, largestBulge(profile, start, end, outward, rim)));
 }
 
 /** 길이가 length 인 옆선 모양. 길이를 longestProfile 이하로 맞춘 뒤 부른다. 내미는 정도가 클수록 선이 길어지므로 이분법으로 찾는다. */
-function profilePoints(start: Vec2, end: Vec2, outward: Vec2, length: number, rim: number): Vec2[] {
+function profilePoints(profile: Profile, start: Vec2, end: Vec2, outward: Vec2, length: number, rim: number): Vec2[] {
   let low = 0;
-  let high = largestBulge(start, end, outward, rim);
+  let high = largestBulge(profile, start, end, outward, rim);
   for (let i = 0; i < 40; i++) {
     const middle = (low + high) / 2;
-    if (polylineLength(profileLine(start, end, outward, middle)) < length) low = middle;
+    if (polylineLength(profileLine(profile, start, end, outward, middle)) < length) low = middle;
     else high = middle;
   }
-  return profileLine(start, end, outward, (low + high) / 2);
+  return profileLine(profile, start, end, outward, (low + high) / 2);
 }
 
-/** 모서리를 두 번 깎아 템플릿의 꺾인 선을 부드럽게 만든다 (Chaikin). 양 끝점은 그대로 둔다. */
+/** 모서리를 두 번 깎아 옆선 모양의 꺾인 선을 부드럽게 만든다 (Chaikin). 양 끝점은 그대로 둔다. */
 function smooth(points: Vec2[]): Vec2[] {
   let current = points;
   for (let pass = 0; pass < 2; pass++) {
