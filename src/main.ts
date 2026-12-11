@@ -58,7 +58,7 @@ const hint = document.querySelector<HTMLElement>("#hint")!;
 const editButton = document.querySelector<HTMLButtonElement>("#edit-open")!;
 const editorPanel = document.querySelector<HTMLElement>("#editor")!;
 const photoButton = document.querySelector<HTMLButtonElement>("#photo-save")!;
-const gifButton = document.querySelector<HTMLButtonElement>("#gif-open")!;
+const recordButton = document.querySelector<HTMLButtonElement>("#record-open")!;
 const motionButton = document.querySelector<HTMLButtonElement>("#motion-toggle")!;
 /** 편집 패널 안의 시작 버튼. 주소를 지우고 기본 그림으로 돌아간다. */
 const startOverButton = document.querySelector<HTMLButtonElement>("#edit-start-over")!;
@@ -136,11 +136,12 @@ const editor = mountEditor(settings, {
 const capture = mountCapture({
   drawFrame: (context, size) => renderer.drawCapture(context, size, pendant, thread),
   hint,
-  gifButton,
+  recordButton,
+  formatInputs: [...document.querySelectorAll<HTMLInputElement>('input[name="record-format"]')],
   photoButton,
   dialog: captureDialog,
   onActiveChange: (active) => {
-    // GIF 녹화 중에는 녹화 취소 버튼만 남긴다.
+    // 녹화 중에는 녹화 취소 버튼만 남긴다.
     editButton.hidden = active;
     photoButton.hidden = active;
     linkButton.hidden = active;
@@ -575,7 +576,7 @@ function setEditing(next: boolean): void {
 
 editButton.addEventListener("click", () => setEditing(true));
 
-/** 펜던트를 잡거나 휴대폰을 세게 흔들면 안내를 숨기고, GIF 녹화를 기다리던 중이면 녹화를 시작한다. */
+/** 펜던트를 잡거나 휴대폰을 세게 흔들면 안내를 숨기고, GIF·영상 녹화를 기다리던 중이면 녹화를 시작한다. */
 function startShake(now: number): void {
   hint.classList.add("hidden");
   capture.onGrab(now);

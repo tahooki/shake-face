@@ -41,8 +41,8 @@
         <button id="photo-save" class="dock-button secondary" type="button" aria-label="Save image" title="Save image">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" /></svg>
         </button>
-        <button id="gif-open" class="dock-button secondary" type="button" aria-label="Record GIF" title="Record GIF">
-          <span class="gif-label">GIF</span>
+        <button id="record-open" class="dock-button secondary" type="button" aria-label="Record video" title="Record video">
+          <span class="record-label">MP4</span>
           <svg class="icon cancel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
         </button>
         <button id="edit-open" class="dock-button" type="button" aria-label="Edit" title="Edit">
@@ -97,6 +97,15 @@
       </div>
       <div class="editor-group">
         <div class="group-head">
+          <span id="record-format-title">Recording</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="record-format-title">
+            <label><input type="radio" name="record-format" value="mp4" checked /><span>MP4</span></label>
+            <label><input type="radio" name="record-format" value="gif" /><span>GIF</span></label>
+          </div>
+        </div>
+      </div>
+      <div class="editor-group">
+        <div class="group-head">
           <span>Address</span>
           <a id="address-open" class="icon-button" target="_blank" rel="noopener" aria-label="Open address" title="Open address">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
@@ -109,6 +118,7 @@
     </section>
     <dialog id="capture-dialog" class="popup" aria-label="Save">
       <img id="capture-preview" class="capture-preview" alt="Pendant capture" />
+      <video id="capture-video" class="capture-preview" autoplay loop muted playsinline aria-label="Pendant video" hidden></video>
       <div class="dialog-actions">
         <a id="capture-save" class="icon-button primary" aria-label="Save" title="Save">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg>
@@ -170,7 +180,7 @@
           </div>
         </section>
         <section class="help-section" data-section="gif">
-          <span class="help-icon" aria-hidden="true"><span class="gif-label">GIF</span></span>
+          <span class="help-icon" aria-hidden="true"><span class="record-label">MP4</span></span>
           <div class="help-copy">
             <h3></h3>
             <div class="help-text"></div>

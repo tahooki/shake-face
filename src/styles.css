@@ -121,14 +121,14 @@ body {
   cursor: default;
 }
 
-.gif-label {
+.record-label {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.04em;
 }
 
 .dock-button .cancel-icon,
-.dock-button.cancel .gif-label {
+.dock-button.cancel .record-label {
   display: none;
 }
 
@@ -296,9 +296,54 @@ body {
   gap: 6px;
 }
 
-.group-head span {
+.group-head > span {
   flex: 1;
   font-weight: 600;
+}
+
+/** 녹화 형식처럼 둘 중 하나를 고르는 버튼 묶음. 고른 쪽만 흰 바탕으로 띄운다. */
+.segmented {
+  display: flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: #f1ede6;
+}
+
+.segmented label {
+  position: relative;
+  cursor: pointer;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented label span {
+  display: block;
+  min-width: 56px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #776f64;
+  font-weight: 600;
+  text-align: center;
+}
+
+.segmented input:checked + span {
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(47, 43, 38, 0.16);
+  color: #2f2b26;
+}
+
+.segmented input:focus-visible + span {
+  outline: 2px solid #2f2b26;
+  outline-offset: 1px;
+}
+
+.segmented input:disabled + span {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .editor .slider {
@@ -508,7 +553,7 @@ body {
   height: 18px;
 }
 
-.help-icon .gif-label {
+.help-icon .record-label {
   font-size: 11px;
 }
 
