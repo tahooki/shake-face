@@ -58,6 +58,8 @@ export type Capture = {
   onGrab(now: number): void;
   /** 화면을 그린 뒤 부른다. 녹화 중이면 지금 펜던트를 담는다. */
   onFrame(now: number): void;
+  /** 영상 라이브러리를 미리 받아 둔다. 영상을 만들 수 없는 브라우저에서는 받지 않는다. */
+  preloadVideo(): void;
 };
 
 /**
@@ -167,18 +169,34 @@ export function mountCapture(options: CaptureOptions): Capture {
   }
 
   /**
-   * 영상 라이브러리(mediabunny)를 불러와 MP4 를 만들 준비를 한다. 처음 MP4 버튼을 누를 때만 받는다.
-   * 다른 기기에서도 잘 열리는 H.264 를 먼저 고르고, 만들 수 없으면 VP9, AV1 순으로 고른다. 셋 다 못 만들면 null 이다.
+   * 영상 라이브러리(mediabunny)에서 쓰는 것만 불러온다. 이름을 골라 불러와야 빌드가 쓰지 않는 부분을 뺀다.
+   * 통째로 불러오면 라이브러리가 약 205KB 에서 약 770KB 로 커진다.
    */
-  async function prepareVideo(): Promise<VideoRecording | null> {
+  async function loadVideoLibrary() {
     const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, getFirstEncodableVideoCodec } =
       await import("mediabunny");
-    const codec = await getFirstEncodableVideoCodec(["avc", "vp9", "av1"], {
+    return { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, getFirstEncodableVideoCodec };
+  }
+
+  /**
+   * 이 브라우저가 1080px 영상을 만들 수 있는 코덱을 고른다. 셋 다 못 만들면 null 이다.
+   * 다른 기기에서도 잘 열리는 H.264 를 먼저 고르고, 만들 수 없으면 VP9, AV1 순으로 고른다.
+   * 처음 고를 때 약 0.1초 걸리고, 라이브러리가 결과를 기억해 두 번째부터는 바로 끝난다.
+   */
+  async function chooseVideoCodec() {
+    const { QUALITY_HIGH, getFirstEncodableVideoCodec } = await loadVideoLibrary();
+    return getFirstEncodableVideoCodec(["avc", "vp9", "av1"], {
       width: VIDEO_SIZE,
       height: VIDEO_SIZE,
       quality: QUALITY_HIGH,
       frameRate: VIDEO_FPS,
     });
+  }
+
+  /** MP4 를 만들 준비를 한다. 라이브러리와 코덱은 대개 preloadVideo 로 미리 받고 골라 두었다. 코덱이 없으면 null 이다. */
+  async function prepareVideo(): Promise<VideoRecording | null> {
+    const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH } = await loadVideoLibrary();
+    const codec = await chooseVideoCodec();
     if (!codec) return null;
     const target = new BufferTarget();
     // 영상 정보를 파일 앞에 두어 내려받는 중에도 바로 재생된다.
@@ -344,6 +362,11 @@ export function mountCapture(options: CaptureOptions): Capture {
         return;
       }
       showMessage("REC " + Math.ceil(RECORD_SECONDS - elapsed / 1000) + "s");
+    },
+
+    preloadVideo() {
+      // 받지 못해도 녹화 버튼을 누를 때 다시 불러오고, 그때 실패를 알린다.
+      if ("VideoEncoder" in window) chooseVideoCodec().catch(() => {});
     },
   };
 }

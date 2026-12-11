@@ -1,4 +1,4 @@
-import encode from "@jsquash/avif/encode";
+import encode, { init } from "@jsquash/avif/encode";
 
 /**
  * 링크에 담을 그림을 AVIF 로 줄이는 워커. 한 번 줄이는 데 몇 초 걸려 화면이 멈추지 않게 따로 돌린다.
@@ -21,10 +21,25 @@ export type EncodeResult = {
   failed: boolean;
 };
 
+/** 압축 프로그램(WebAssembly)을 받는 중이거나 받은 결과. 받지 못하면 비워서 다음 요청 때 다시 받는다. */
+let loading: Promise<unknown> | null = null;
+
+function loadEncoder(): Promise<unknown> {
+  loading ??= init().catch((error: unknown) => {
+    loading = null;
+    throw error;
+  });
+  return loading;
+}
+
+// 워커가 뜨자마자 압축 프로그램을 받아 두어, 처음 그림을 줄일 때 기다리지 않게 한다.
+loadEncoder().catch(() => {});
+
 self.addEventListener("message", async (event: MessageEvent<EncodeRequest>) => {
   const { image, maxBytes } = event.data;
   let result: EncodeResult;
   try {
+    await loadEncoder();
     let bytes: ArrayBuffer | null = null;
     let size = 0;
     for (const quality of QUALITIES) {

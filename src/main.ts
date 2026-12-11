@@ -22,6 +22,7 @@ import {
   openSharedImage,
   readShareLink,
   SHARE_IMAGE_SIZE,
+  startShareEncoder,
   type ShareImage,
   type SharedPendant,
 } from "./share";
@@ -552,7 +553,20 @@ new ResizeObserver(updateLayout).observe(canvas);
 // 그림, 펜던트, 실을 한 번에 보여 준다. 그림을 못 불러와도 빈 카드 위에서 실을 흔들 수 있게 보여 준다.
 void showStartImage()
   .then(() => syncUrl())
-  .finally(() => canvas.classList.add("ready"));
+  .finally(() => {
+    canvas.classList.add("ready");
+    if (document.readyState === "complete") preloadLibraries();
+    else window.addEventListener("load", preloadLibraries, { once: true });
+  });
+
+/**
+ * MP4 녹화와 링크용 그림 압축에 쓰는 라이브러리를 미리 받는다. 버튼을 누를 때 받으면 그만큼 늦게 시작한다.
+ * 첫 화면을 늦추지 않게 첫 그림을 띄우고 페이지를 다 불러온 뒤에 받는다.
+ */
+function preloadLibraries(): void {
+  capture.preloadVideo();
+  startShareEncoder();
+}
 
 startOverButton.addEventListener("click", () => void resetAll());
 

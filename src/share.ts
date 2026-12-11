@@ -84,10 +84,16 @@ type LinkShareOptions = {
   createLink: () => Promise<string | null>;
 };
 
-/** 링크용 그림을 줄이는 워커. 처음 줄일 때 만들어 AVIF 압축 프로그램(약 3.5MB)을 그때 받는다. */
+/** 링크용 그림을 줄이는 워커. 뜨자마자 AVIF 압축 프로그램(약 3.5MB)을 받는다. */
 let encoder: Worker | null = null;
 /** 줄이는 중인 요청을 그만두게 한다. 줄이는 중이 아니면 null 이다. */
 let cancelEncoding: (() => void) | null = null;
+
+/** 압축 워커를 띄운다. 이미 떠 있으면 그 워커를 쓴다. 압축 프로그램을 미리 받아 두려고 첫 화면 뒤에도 부른다. */
+export function startShareEncoder(): Worker {
+  encoder ??= new Worker(new URL("./shareEncoder.ts", import.meta.url), { type: "module" });
+  return encoder;
+}
 
 /**
  * drawImage 로 원 안에 보이는 그림을 SHARE_IMAGE_SIZE 크기로 받아 링크에 담을 AVIF 로 줄인다.
@@ -106,8 +112,7 @@ export function compressShareImage(
   const image = context.getImageData(0, 0, SHARE_IMAGE_SIZE, SHARE_IMAGE_SIZE);
 
   cancelEncoding?.();
-  encoder ??= new Worker(new URL("./shareEncoder.ts", import.meta.url), { type: "module" });
-  const worker = encoder;
+  const worker = startShareEncoder();
   return new Promise((resolve, reject) => {
     const finish = (): void => {
       worker.removeEventListener("message", onMessage);
