@@ -1,6 +1,6 @@
 import { MAX_THREADS, MIN_END_GAP, type ThreadShape, type Vec2 } from "./config";
 import type { PreparedImage } from "./imageStore";
-import { MAX_LENGTH, MAX_TOTAL_POINTS, polylineLength, resample } from "./thread";
+import { MAX_LENGTH, MAX_TOTAL_POINTS, Thread, polylineLength, resample } from "./thread";
 
 /** 빨강이 초록·파랑 중 큰 값보다 이만큼 크면 빨간 선의 몸통으로 본다. */
 const RED_CORE = 80;
@@ -49,7 +49,7 @@ type Crop = { left: number; top: number; width: number; height: number };
 /**
  * 원 안의 빨간 선을 찾아 선마다 실로 바꾼다(eraseRedLine 참고).
  * 빨간 선이 없거나 모두 선이라 보기에 너무 굵거나 짧으면 null 이다. 선은 찾았지만 실로 놓을 수 없거나
- * 선이 MAX_THREADS 개보다 많으면 까닭을 담아 오류를 던진다.
+ * 선이 MAX_THREADS 개보다 많거나 실로 놓은 두 선이 엇갈리면 까닭을 담아 오류를 던진다.
  */
 export async function traceRedLines(source: ImageBitmap): Promise<RedLines | null> {
   const { width, height } = source;
@@ -82,6 +82,12 @@ export async function traceRedLines(source: ImageBitmap): Promise<RedLines | nul
   // 실 점 수는 모양 점 수와 같다.
   if (threads.reduce((sum, line) => sum + line.shape.length, 0) > MAX_TOTAL_POINTS) {
     throw new Error("The red lines are too long together. Draw shorter or thicker ones.");
+  }
+  // 실은 두 끝 사이 거리보다 조금 길게 놓으므로(Thread.minLength) 곧게 그은 선은 실이 될 때 옆으로 조금 휜다.
+  // 거의 붙여 그은 두 선이 서로 쪽으로 휘면 엇갈린 채 시작하고 흔들어도 풀리지 않으므로 받지 않는다.
+  const laid = threads.map((line) => new Thread(line.thread, line.shape));
+  if (laid.some((thread, index) => laid.slice(index + 1).some((other) => other.crosses(thread)))) {
+    throw new Error("Some red lines are too close together. Draw them farther apart.");
   }
   context.putImageData(pixels, 0, 0);
 

@@ -90,7 +90,7 @@ export function mountEditor(settings: Settings, options: EditorOptions): Editor 
   for (const slider of sliders) {
     slider.input.addEventListener("input", () => {
       slider.apply(Number(slider.input.value));
-      // 실 길이는 고정점 사이에 놓을 수 있는 범위로 맞춰지므로, 반영하면서 값이 바뀌었을 수 있다.
+      // 실 길이는 고정점 사이에 놓을 수 있는 범위로, 굵기는 점 수 상한 안으로 맞춰지므로 반영하면서 값이 바뀌었을 수 있다.
       refresh();
     });
   }

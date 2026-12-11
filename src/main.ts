@@ -112,13 +112,14 @@ function otherThreads(thread: Thread): Thread[] {
 
 /**
  * 고른 실의 길이와 굵기를 실에 반영하고 주소에 적는다.
- * 실 길이는 놓을 수 있는 범위로 맞춰지므로 실제로 쓰인 길이를 설정에 되돌려 적는다.
+ * 실 길이는 놓을 수 있는 범위로 맞춰지고 굵기는 점 수 상한 때문에 그대로 남을 수 있으므로, 실제로 쓰인 값을 설정에 되돌려 적는다.
  */
 function applyThreadSettings(): void {
   const thread = threads[selected];
   const threadSettings = settings.threads[selected];
   thread.update(threadSettings.length, threadSettings.thickness, otherThreads(thread));
   threadSettings.length = thread.targetLength;
+  threadSettings.thickness = thread.thickness;
   // 굵기가 바뀌면 실 모양을 다시 적어야 한다.
   keepsShape = true;
   syncUrl();

@@ -302,11 +302,16 @@ export class Thread {
    * 한쪽이 풀린 실은 풀린 끝에서 자르거나 이어 붙인다(resizeLoose 참고). 굵기만 바뀌면 지금 모양을 따라 점을 다시 놓는다.
    * others 는 같은 펜던트의 다른 실이고, 그 실들을 새로 가로지르는 길이로는 바꾸지 않는다.
    * 굵기를 줄여 점 수 합이 MAX_TOTAL_POINTS 를 넘게 되면 넘지 않는 길이로 줄인다(maxLength 참고).
+   * 가장 짧게 줄여도 넘는 굵기로는 가늘게 하지 않고 지금 굵기를 둔다.
    */
   update(length: number, thickness: number, others: Thread[]): void {
-    const thicknessChanged = thickness !== this.thickness;
+    const spare = MAX_TOTAL_POINTS - others.reduce((sum, other) => sum + other.count, 0);
+    // 점 수는 길이를 굵기로 나눈 값에 1을 더한 것이라(layOut 참고) 가늘수록 같은 길이에 점이 많다.
+    const tooThin = thickness < this.thickness && this.minLength() > (spare - 1) * thickness;
+    const nextThickness = tooThin ? this.thickness : thickness;
+    const thicknessChanged = nextThickness !== this.thickness;
     // 굵을수록 실 중심선이 갈 수 있는 원이 작아지므로 굵기를 먼저 바꾼다.
-    this.thickness = thickness;
+    this.thickness = nextThickness;
     const nextLength = Math.min(Math.max(length, this.minLength()), this.maxLength(others));
     if (nextLength !== this.length && this.looseEnd === null) this.stretchTo(nextLength, others);
     else if (nextLength !== this.length) this.resizeLoose(nextLength, others);
@@ -352,6 +357,11 @@ export class Thread {
       }
     }
     return crossings;
+  }
+
+  /** 지금 모양이 other 실의 지금 모양과 한 곳이라도 엇갈려 있으면 true */
+  crosses(other: Thread): boolean {
+    return this.crossingsWith(other.currentPoints()) > 0;
   }
 
   /**
