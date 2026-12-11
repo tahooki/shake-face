@@ -584,14 +584,15 @@ let lastHandlePress = { thread: -1, handle: -1, time: -Infinity, x: 0, y: 0 };
 const imagePointers = new Map<number, Vec2>();
 
 /**
- * 편집 패널이 화면 아래를 가로질러 덮으면(휴대폰 화면) 그 높이만큼 펜던트를 위로 올려 손잡이가 가려지지 않게 한다.
- * 넓은 화면에서는 패널이 옆에 서므로 펜던트 자리를 그대로 둔다.
+ * 편집 패널이 화면 아래를 가로질러 덮으면(휴대폰 세로 화면) 그 높이만큼 펜던트를 위로 올려 손잡이가 가려지지 않게 한다.
+ * 넓은 화면과 가로 화면에서는 패널이 왼쪽에 서므로, 펜던트가 패널과 겹칠 때만 오른쪽으로 비킨다(Renderer.resize 참고).
  */
 function updateLayout(): void {
   const panel = editorPanel.getBoundingClientRect();
-  const middle = window.innerWidth / 2;
-  const coversBottom = editing && panel.left < middle && panel.right > middle;
-  renderer.resize(coversBottom ? window.innerHeight - panel.top : 0);
+  // 아래 패널은 화면 아래 끝에 붙고, 왼쪽 패널은 위아래에 틈을 둔다. 좁은 가로 화면에서는 왼쪽 패널도 화면 가운데를 넘는다.
+  const coversBottom = editing && panel.bottom >= window.innerHeight - 1;
+  const standsLeft = editing && !coversBottom;
+  renderer.resize(coversBottom ? window.innerHeight - panel.top : 0, standsLeft ? panel.right : 0);
 }
 
 updateLayout();

@@ -8,6 +8,10 @@ const CARD_FALLBACK = "#ffffff";
 const THREAD_COLOR = "#0b0a09";
 /** 펜던트 고리 중심 (펜던트 좌표계) */
 const LOOP_CENTER_Y = -1.115;
+/** 은색 케이스 바깥 테두리의 반지름 (펜던트 반지름 단위) */
+const CASE_OUTER_RADIUS = 1.07;
+/** 펜던트 반지름의 하한(화면 px). 편집 패널이 화면을 거의 다 덮어도 반지름이 0이나 음수가 되어 그리기와 중력 계산이 깨지지 않게 한다. */
+const MIN_RADIUS_PX = 40;
 /** 편집 모드 고정점 손잡이 크기(화면 px). 손가락으로 잡기 쉽도록 잡히는 범위는 그린 원보다 넓게 둔다. */
 const HANDLE_RADIUS_PX = 9;
 const HANDLE_ACTIVE_RADIUS_PX = 12;
@@ -61,8 +65,12 @@ export class Renderer {
     return this.radius;
   }
 
-  /** 캔버스 크기에 맞춰 펜던트 자리와 크기를 정한다. bottomInset 은 화면 아래를 덮은 패널의 높이(px)다. */
-  resize(bottomInset: number): void {
+  /**
+   * 캔버스 크기에 맞춰 펜던트 자리와 크기를 정한다. bottomInset 은 화면 아래를 덮은 패널의 높이(px)이고,
+   * leftInset 은 화면 왼쪽에 선 패널의 오른쪽 끝(px)이다. 펜던트는 화면 가운데에 두고,
+   * 그 자리가 왼쪽 패널과 겹치면 패널 오른쪽 빈자리의 가운데로 옮겨 그 폭에 맞게 줄인다.
+   */
+  resize(bottomInset: number, leftInset: number): void {
     const rect = this.canvas.getBoundingClientRect();
     this.dpr = Math.min(window.devicePixelRatio || 1, 3);
     this.width = rect.width;
@@ -72,6 +80,12 @@ export class Renderer {
     const usableHeight = this.height - bottomInset;
     this.radius = Math.min(this.width * 0.42, usableHeight * 0.34);
     this.centerX = this.width / 2;
+    if (this.centerX - this.radius * CASE_OUTER_RADIUS < leftInset) {
+      const usableWidth = this.width - leftInset;
+      this.radius = Math.min(usableWidth * 0.42, usableHeight * 0.34);
+      this.centerX = leftInset + usableWidth / 2;
+    }
+    this.radius = Math.max(this.radius, MIN_RADIUS_PX);
     this.centerY = usableHeight * 0.48;
     this.buildCard();
   }
@@ -250,7 +264,7 @@ export class Renderer {
     ctx.shadowOffsetY = 0.09 * pixels;
     ctx.fillStyle = "#dcdfe2";
     ctx.beginPath();
-    ctx.arc(0, 0, 1.07, 0, Math.PI * 2);
+    ctx.arc(0, 0, CASE_OUTER_RADIUS, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -276,7 +290,7 @@ export class Renderer {
     body.addColorStop(1, "#c6cbd0");
     ctx.fillStyle = body;
     ctx.beginPath();
-    ctx.arc(0, 0, 1.07, 0, Math.PI * 2);
+    ctx.arc(0, 0, CASE_OUTER_RADIUS, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -356,7 +370,7 @@ export class Renderer {
     ctx.stroke();
     ctx.strokeStyle = "rgba(0, 0, 0, 0.16)";
     ctx.beginPath();
-    ctx.arc(0, 0, 1.07, 0, Math.PI * 2);
+    ctx.arc(0, 0, CASE_OUTER_RADIUS, 0, Math.PI * 2);
     ctx.stroke();
   }
 

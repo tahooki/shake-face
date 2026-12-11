@@ -266,6 +266,11 @@ body {
   background: rgba(255, 255, 255, 0.95);
   box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.1);
   font-size: 14px;
+  /* 패널이 화면보다 길면 화면 밖으로 나가지 않고 패널 안에서 스크롤한다. */
+  max-height: 100vh;
+  max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .editor-head {
@@ -577,13 +582,16 @@ body {
   background: #ffffff;
 }
 
-@media (min-width: 900px) {
+/* 넓은 화면과 휴대폰 가로 화면에서는 패널을 왼쪽에 세운다. 가로 화면은 높이가 낮아 아래 패널이 화면을 거의 다 덮는다. */
+@media (min-width: 900px), (orientation: landscape) {
   .editor {
-    left: 24px;
+    left: max(24px, env(safe-area-inset-left));
     top: 50%;
     bottom: auto;
     transform: translateY(-50%);
     width: 320px;
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     padding-bottom: 16px;
     border-radius: 18px;
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
