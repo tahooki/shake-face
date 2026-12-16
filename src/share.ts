@@ -10,6 +10,7 @@ import {
   type ThreadShape,
   type Vec2,
 } from "./config";
+import { track } from "./analytics";
 import type { EncodeRequest, EncodeResult } from "./shareEncoder";
 
 /** 지금 주소와 공유 링크 # 뒤의 시작. 데이터 형식을 바꾸면 번호를 올린다. */
@@ -325,6 +326,7 @@ export function mountLinkShare(options: LinkShareOptions): void {
   let request = 0;
 
   options.button.addEventListener("click", async () => {
+    track("share", { method: "link", content_type: "link" });
     const current = ++request;
     linkText.value = "";
     status.textContent = "Making link...";
@@ -355,6 +357,7 @@ export function mountLinkShare(options: LinkShareOptions): void {
   copyButton.addEventListener("click", () => {
     navigator.clipboard.writeText(linkText.value).then(
       () => {
+        track("share_complete", { method: "clipboard", content_type: "link" });
         status.textContent = "Copied";
       },
       () => {
@@ -367,7 +370,10 @@ export function mountLinkShare(options: LinkShareOptions): void {
 
   shareButton.addEventListener("click", () => {
     // 공유 창을 그냥 닫아도 거부된 것으로 끝나므로 따로 알리지 않는다.
-    navigator.share({ url: linkText.value }).catch(() => undefined);
+    navigator.share({ url: linkText.value }).then(
+      () => track("share_complete", { method: "web_share", content_type: "link" }),
+      () => undefined,
+    );
   });
 
   dialog.querySelector("#link-close")!.addEventListener("click", () => dialog.close());

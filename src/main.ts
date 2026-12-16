@@ -1,4 +1,5 @@
 import "./styles.css";
+import { startRun, track } from "./analytics";
 import {
   DEFAULT_SETTINGS,
   MAX_IMAGE_SCALE,
@@ -73,6 +74,7 @@ let shared: SharedPendant | null = null;
 let brokenLink = false;
 try {
   shared = readShareLink(location.hash);
+  if (shared) track("shared_link_open");
 } catch {
   brokenLink = true;
 }
@@ -219,7 +221,10 @@ mountLinkShare({
 mountHelp({ button: helpButton, dialog: helpDialog });
 
 // 템플릿을 누르면 그 템플릿의 그림과 실로 처음부터 시작한다. 지금 펜던트는 바로 바뀐다.
-const templateBar = mountTemplateBar(templateNav, (index) => void resetAll(index));
+const templateBar = mountTemplateBar(templateNav, (index) => {
+  track("select_content", { content_type: "template", content_id: TEMPLATES[index].name });
+  void resetAll(index);
+});
 
 /** 템플릿 버튼 중 지금 띄운 템플릿 그림의 버튼을 눌린 상태로 둔다. 올린 그림을 띄우고 있으면 어느 버튼도 누르지 않는다. */
 function markCurrentTemplate(): void {
@@ -283,8 +288,10 @@ function syncUrl(): void {
 // 따로 연 탭에 주소를 붙여 넣으면 hashchange 만 나므로 다시 읽는다. 편집 중에 붙여 넣어도 그 펜던트로 바뀌게 한다.
 window.addEventListener("hashchange", () => {
   const next = readShareLink(location.hash);
-  if (next) void openPendant(next);
-  else if (location.hash === "" || location.hash === "#") void resetAll(0);
+  if (next) {
+    track("shared_link_open");
+    void openPendant(next);
+  } else if (location.hash === "" || location.hash === "#") void resetAll(0);
 });
 
 /**
@@ -528,6 +535,7 @@ async function resetAll(template: number): Promise<void> {
 }
 
 async function replaceImage(file: File): Promise<void> {
+  track("image_upload");
   const version = ++imageVersion;
   editor.setStatus("");
   const prepared = await prepareImage(file).catch(() => null);
@@ -665,7 +673,13 @@ editButton.addEventListener("click", () => setEditing(true));
 function startShake(now: number): void {
   hint.classList.add("hidden");
   capture.onGrab(now);
+  // 처음 흔든 때부터 페이지를 떠날 때까지를 한 판으로 센다.
+  if (!played) {
+    played = true;
+    startRun();
+  }
 }
+let played = false;
 
 /** 화면 좌표를 펜던트 안쪽 좌표로 바꾼다. 실 고정점은 이 좌표로 저장된다. */
 function pendantLocal(event: MouseEvent): Vec2 {

@@ -1,5 +1,6 @@
 import { GIFEncoder, applyPalette, quantize, type Palette } from "gifenc";
 import type { BufferTarget, CanvasSource, Output } from "mediabunny";
+import { track } from "./analytics";
 
 /** 녹화 길이(초). 영상과 GIF 가 같다. */
 const RECORD_SECONDS = 5;
@@ -277,6 +278,7 @@ export function mountCapture(options: CaptureOptions): Capture {
   function showResult(file: File): void {
     const url = URL.createObjectURL(file);
     const isVideo = file.type.startsWith("video/");
+    track("capture", { format: captureFormat(file) });
     resultFile = file;
     resultUrl = url;
     preview.hidden = isVideo;
@@ -314,7 +316,14 @@ export function mountCapture(options: CaptureOptions): Capture {
 
   shareButton.addEventListener("click", () => {
     // 공유 창을 그냥 닫아도 거부된 것으로 끝나므로 따로 알리지 않는다.
-    if (resultFile) navigator.share({ files: [resultFile] }).catch(() => undefined);
+    if (!resultFile) return;
+    const shared = { method: "web_share", content_type: captureFormat(resultFile) };
+    track("share", shared);
+    navigator.share({ files: [resultFile] }).then(() => track("share_complete", shared), () => undefined);
+  });
+
+  saveLink.addEventListener("click", () => {
+    if (resultFile) track("capture_save", { format: captureFormat(resultFile) });
   });
 
   closeButton.addEventListener("click", () => dialog.close());
@@ -378,4 +387,9 @@ function readSavedFormat(): string | null {
   } catch {
     return null;
   }
+}
+
+/** 결과 파일의 형식 이름(png, gif, mp4) */
+function captureFormat(file: File): string {
+  return file.type.split("/")[1] ?? file.type;
 }
