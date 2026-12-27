@@ -1,6 +1,7 @@
 import { GIFEncoder, applyPalette, quantize, type Palette } from "gifenc";
 import type { BufferTarget, CanvasSource, Output } from "mediabunny";
 import { track } from "./analytics";
+import { moreGamesLink } from "./more-games";
 
 /** 녹화 길이(초). 영상과 GIF 가 같다. */
 const RECORD_SECONDS = 5;
@@ -70,6 +71,7 @@ export type Capture = {
  */
 export function mountCapture(options: CaptureOptions): Capture {
   const { hint, recordButton, formatInputs, dialog } = options;
+  dialog.append(moreGamesLink(track, "capture"));
   const preview = dialog.querySelector<HTMLImageElement>("#capture-preview")!;
   const previewVideo = dialog.querySelector<HTMLVideoElement>("#capture-video")!;
   const saveLink = dialog.querySelector<HTMLAnchorElement>("#capture-save")!;

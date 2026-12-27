@@ -11,6 +11,7 @@ import {
   type Vec2,
 } from "./config";
 import { track } from "./analytics";
+import { moreGamesLink } from "./more-games";
 import type { EncodeRequest, EncodeResult } from "./shareEncoder";
 
 /** 지금 주소와 공유 링크 # 뒤의 시작. 데이터 형식을 바꾸면 번호를 올린다. */
@@ -318,6 +319,7 @@ export async function openSharedImage(image: Uint8Array<ArrayBuffer>): Promise<I
  */
 export function mountLinkShare(options: LinkShareOptions): void {
   const { dialog } = options;
+  dialog.append(moreGamesLink(track, "share"));
   const linkText = dialog.querySelector<HTMLInputElement>("#link-text")!;
   const status = dialog.querySelector<HTMLElement>("#link-status")!;
   const copyButton = dialog.querySelector<HTMLButtonElement>("#link-copy")!;
